@@ -172,3 +172,19 @@ async def test_get_heuristics():
         data = resp.json()
         assert "heuristics" in data
         assert "count" in data
+
+
+@pytest.mark.asyncio
+async def test_chat_assistant():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/api/v1/chat",
+            json={"message": "What is the current market regime?", "symbol": "BTCUSDT"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "reply" in data
+        assert "provider" in data
+        assert "model_used" in data
+

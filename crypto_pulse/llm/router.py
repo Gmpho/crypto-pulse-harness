@@ -1,12 +1,17 @@
-"""Multi-Provider LLM Router with automatic failover.
+"""Multi-Provider LLM Router with automatic failover across 5 AI backends.
 
-Primary: OpenAI GPT-4o
-Fallback: Anthropic Claude Sonnet
-Detects rate limits, timeouts, and API errors transparently.
+Supported Providers:
+1. Groq (sub-100ms ultra-fast inference)
+2. Ollama (local private offline LLM)
+3. OpenRouter (unified multi-model gateway)
+4. OpenAI (GPT-4o primary)
+5. Anthropic (Claude Sonnet fallback)
 """
 
 import logging
+import os
 import time
+import httpx
 from typing import Optional, Literal
 from dataclasses import dataclass
 
@@ -17,47 +22,162 @@ logger = logging.getLogger(__name__)
 class LLMResponse:
     content: str
     model_used: str
-    provider: Literal["openai", "anthropic", "fallback"]
+    provider: Literal["groq", "ollama", "openrouter", "openai", "anthropic", "fallback"]
     latency_ms: float
     tokens_in: int = 0
     tokens_out: int = 0
 
 
 class LLMRouter:
-    """Routes LLM calls to primary provider with automatic fallback."""
+    """Routes LLM calls across Groq, Ollama, OpenRouter, OpenAI, and Anthropic."""
 
     def __init__(
         self,
+        groq_api_key: str = "",
+        ollama_base_url: str = "",
+        openrouter_api_key: str = "",
         openai_api_key: str = "",
         anthropic_api_key: str = "",
+        groq_model: str = "llama-3.3-70b-versatile",
+        ollama_model: str = "llama3:latest",
+        openrouter_model: str = "deepseek/deepseek-r1",
         openai_model: str = "gpt-4o",
         anthropic_model: str = "claude-sonnet-4-20250514",
+        preferred_provider: str = "auto",
         max_retries: int = 2,
     ):
-        self.openai_api_key = openai_api_key
-        self.anthropic_api_key = anthropic_api_key
+        self.groq_api_key = groq_api_key or os.getenv("GROQ_API_KEY", "")
+        self.ollama_base_url = ollama_base_url or os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        self.openrouter_api_key = openrouter_api_key or os.getenv("OPENROUTER_API_KEY", "")
+        self.openai_api_key = openai_api_key or os.getenv("OPENAI_API_KEY", "")
+        self.anthropic_api_key = anthropic_api_key or os.getenv("ANTHROPIC_API_KEY", "")
+
+
+        self.groq_model = groq_model
+        self.ollama_model = ollama_model
+        self.openrouter_model = openrouter_model
         self.openai_model = openai_model
         self.anthropic_model = anthropic_model
+        self.preferred_provider = preferred_provider
         self.max_retries = max_retries
 
         self._openai_client = None
         self._anthropic_client = None
 
-    def _init_openai(self):
-        if self._openai_client is None and self.openai_api_key:
+    def _call_groq(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
+        if not self.groq_api_key:
+            return None
+        start = time.monotonic()
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.groq_api_key}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": self.groq_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.3,
+        }
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(url, headers=headers, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    latency = (time.monotonic() - start) * 1000
+                    content = data["choices"][0]["message"]["content"]
+                    usage = data.get("usage", {})
+                    logger.info(f"[LLM Router] Groq success in {latency:.1f}ms")
+                    return LLMResponse(
+                        content=content,
+                        model_used=self.groq_model,
+                        provider="groq",
+                        latency_ms=round(latency, 1),
+                        tokens_in=usage.get("prompt_tokens", 0),
+                        tokens_out=usage.get("completion_tokens", 0),
+                    )
+        except Exception as e:
+            logger.warning(f"[LLM Router] Groq attempt failed: {e}")
+        return None
+
+    def _call_ollama(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
+        start = time.monotonic()
+        url = f"{self.ollama_base_url}/api/chat"
+        payload = {
+            "model": self.ollama_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "stream": False,
+        }
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.post(url, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    latency = (time.monotonic() - start) * 1000
+                    content = data.get("message", {}).get("content", "")
+                    logger.info(f"[LLM Router] Ollama local success in {latency:.1f}ms")
+                    return LLMResponse(
+                        content=content,
+                        model_used=self.ollama_model,
+                        provider="ollama",
+                        latency_ms=round(latency, 1),
+                    )
+        except Exception as e:
+            logger.debug(f"[LLM Router] Ollama local unavailable: {e}")
+        return None
+
+    def _call_openrouter(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
+        if not self.openrouter_api_key:
+            return None
+        start = time.monotonic()
+        url = "https://openrouter.ai/api/v1/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.openrouter_api_key}",
+            "HTTP-Referer": "https://cryptopulse.ai",
+            "X-Title": "CryptoPulse AI Engine",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": self.openrouter_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        try:
+            with httpx.Client(timeout=20.0) as client:
+                resp = client.post(url, headers=headers, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    latency = (time.monotonic() - start) * 1000
+                    content = data["choices"][0]["message"]["content"]
+                    usage = data.get("usage", {})
+                    logger.info(f"[LLM Router] OpenRouter success in {latency:.1f}ms")
+                    return LLMResponse(
+                        content=content,
+                        model_used=self.openrouter_model,
+                        provider="openrouter",
+                        latency_ms=round(latency, 1),
+                        tokens_in=usage.get("prompt_tokens", 0),
+                        tokens_out=usage.get("completion_tokens", 0),
+                    )
+        except Exception as e:
+            logger.warning(f"[LLM Router] OpenRouter failed: {e}")
+        return None
+
+    def _call_openai(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
+        if not self.openai_api_key:
+            return None
+        start = time.monotonic()
+        if self._openai_client is None:
             from openai import OpenAI
             self._openai_client = OpenAI(api_key=self.openai_api_key)
 
-    def _init_anthropic(self):
-        if self._anthropic_client is None and self.anthropic_api_key:
-            from anthropic import Anthropic
-            self._anthropic_client = Anthropic(api_key=self.anthropic_api_key)
-
-    def _call_openai(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
-        self._init_openai()
-        if not self._openai_client:
-            return None
-        start = time.monotonic()
         for attempt in range(self.max_retries + 1):
             try:
                 resp = self._openai_client.chat.completions.create(
@@ -81,15 +201,16 @@ class LLMRouter:
                 )
             except Exception as e:
                 logger.warning(f"OpenAI attempt {attempt + 1} failed: {e}")
-                if attempt < self.max_retries:
-                    time.sleep(2 ** attempt)
         return None
 
     def _call_anthropic(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
-        self._init_anthropic()
-        if not self._anthropic_client:
+        if not self.anthropic_api_key:
             return None
         start = time.monotonic()
+        if self._anthropic_client is None:
+            from anthropic import Anthropic
+            self._anthropic_client = Anthropic(api_key=self.anthropic_api_key)
+
         for attempt in range(self.max_retries + 1):
             try:
                 resp = self._anthropic_client.messages.create(
@@ -110,26 +231,34 @@ class LLMRouter:
                 )
             except Exception as e:
                 logger.warning(f"Anthropic attempt {attempt + 1} failed: {e}")
-                if attempt < self.max_retries:
-                    time.sleep(2 ** attempt)
         return None
 
-    def generate(
-        self, system_prompt: str, user_prompt: str
-    ) -> LLMResponse:
-        """Generate with primary OpenAI, fallback to Anthropic on failure."""
-        result = self._call_openai(system_prompt, user_prompt)
-        if result is not None:
-            return result
+    def generate(self, system_prompt: str, user_prompt: str) -> LLMResponse:
+        """Routes prompt to available AI provider using smart priority order."""
+        if self.preferred_provider == "groq":
+            res = self._call_groq(system_prompt, user_prompt)
+            if res: return res
+        elif self.preferred_provider == "ollama":
+            res = self._call_ollama(system_prompt, user_prompt)
+            if res: return res
+        elif self.preferred_provider == "openrouter":
+            res = self._call_openrouter(system_prompt, user_prompt)
+            if res: return res
 
-        logger.info("OpenAI failed, falling back to Anthropic.")
-        result = self._call_anthropic(system_prompt, user_prompt)
-        if result is not None:
-            result.provider = "fallback"
-            return result
+        # Automatic Priority Order: Groq -> OpenAI -> Anthropic -> OpenRouter -> Ollama
+        for provider_func in [
+            self._call_groq,
+            self._call_openai,
+            self._call_anthropic,
+            self._call_openrouter,
+            self._call_ollama,
+        ]:
+            res = provider_func(system_prompt, user_prompt)
+            if res:
+                return res
 
         return LLMResponse(
-            content="LLM_UNAVAILABLE: Both OpenAI and Anthropic providers failed.",
+            content="LLM_UNAVAILABLE: All 5 AI model backends (Groq, OpenAI, Anthropic, OpenRouter, Ollama) failed.",
             model_used="none",
             provider="fallback",
             latency_ms=0,

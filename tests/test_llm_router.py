@@ -8,6 +8,7 @@ def test_llm_router_init():
     router = LLMRouter()
     assert router.openai_model == "gpt-4o"
     assert router.anthropic_model == "claude-sonnet-4-20250514"
+    assert router.groq_model == "llama-3.3-70b-versatile"
     assert router.max_retries == 2
 
 
