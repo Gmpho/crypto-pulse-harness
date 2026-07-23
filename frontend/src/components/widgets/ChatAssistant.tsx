@@ -18,8 +18,10 @@ export function ChatAssistant() {
     },
   ]);
 
-  const handleSend = async (e: React.FormEvent) => {
+  const handleSend = async (e: React.SyntheticEvent) => {
     e.preventDefault();
+
+
     if (!input.trim() || loading) return;
 
     const userText = input.trim();

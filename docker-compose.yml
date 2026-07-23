@@ -13,10 +13,13 @@ services:
     ports:
       - "8000:8000"
     env_file: .env
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
     volumes:
       - ./logs:/app/logs
       - ./SKILL.md:/app/SKILL.md
     depends_on:
+      - ollama
       - mcp-coingecko
       - mcp-binance
       - mcp-coinglass
@@ -41,14 +44,27 @@ services:
     container_name: crypto-pulse-agent
     command: ["run", "--mode", "paper", "--symbol", "BTCUSDT"]
     env_file: .env
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
     volumes:
       - ./logs:/app/logs
       - ./SKILL.md:/app/SKILL.md
     depends_on:
+      - ollama
       - mcp-coingecko
       - mcp-binance
       - mcp-coinglass
       - mcp-regime
+    restart: unless-stopped
+
+  # ── Ollama Local LLM Engine ──
+  ollama:
+    image: ollama/ollama:latest
+    container_name: crypto-pulse-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
     restart: unless-stopped
 
   # ── MCP Servers (Placeholder) ──
@@ -85,3 +101,6 @@ services:
       - "8010:8010"
     env_file: .env
     restart: unless-stopped
+
+volumes:
+  ollama_data:
