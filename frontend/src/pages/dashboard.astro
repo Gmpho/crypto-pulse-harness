@@ -3,6 +3,7 @@ import Layout from '../components/layout/Layout.astro';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { ChatAssistant } from '../components/widgets/ChatAssistant';
 import '../styles/global.css';
 
 const coins = [
@@ -22,6 +23,7 @@ const coins = [
       <Button>Run Analysis</Button>
     </div>
 
+    <!-- Top Crypto Market Price Cards -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
       {coins.map((c) => (
         <div class="glass-card rounded-2xl p-6">
@@ -64,57 +66,66 @@ const coins = [
       ))}
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <Card bordered>
-        <h2 class="text-lg font-semibold text-crypto-text mb-2">Market Regime</h2>
-        <p class="text-sm text-crypto-muted mb-4">Current market intelligence from Regime API</p>
-        <div class="flex items-center gap-3">
-          <Badge variant="success">Bullish</Badge>
-          <span class="text-sm text-crypto-muted">72% confidence</span>
-        </div>
-        <div class="mt-4 space-y-3">
-          <div class="flex items-center justify-between text-sm">
-            <span class="text-crypto-muted">Fear &amp; Greed</span>
-            <span class="text-crypto-text font-mono">65</span>
-          </div>
-          <div class="flex items-center justify-between text-sm">
-            <span class="text-crypto-muted">BTC Dominance</span>
-            <span class="text-crypto-text font-mono">58.2%</span>
-          </div>
-          <div class="flex items-center justify-between text-sm">
-            <span class="text-crypto-muted">Action</span>
-            <Badge variant="info">Long Bias</Badge>
-          </div>
-        </div>
-      </Card>
+    <!-- AI Chat Assistant & Market Metrics Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+      {/* Interactive AI Chat Assistant (Spans 2 Columns on Large Screens) */}
+      <div class="lg:col-span-2">
+        <ChatAssistant client:load />
+      </div>
 
-      <Card bordered>
-        <h2 class="text-lg font-semibold text-crypto-text mb-2">Recent Executions</h2>
-        <p class="text-sm text-crypto-muted mb-4">Latest bot pipeline activity</p>
-        <div class="space-y-3">
-          <div class="flex items-center justify-between py-2 border-b border-crypto-border/30 text-sm">
-            <div class="flex items-center gap-2">
-              <div class="w-2 h-2 rounded-full bg-crypto-green" />
-              <span class="text-crypto-text">END_LOOP</span>
-            </div>
-            <span class="text-crypto-muted font-mono text-xs">COMPLETED</span>
+      {/* Market Regime & Bot Metrics Column */}
+      <div class="space-y-6">
+        <Card bordered>
+          <h2 class="text-lg font-semibold text-crypto-text mb-2">Market Regime</h2>
+          <p class="text-sm text-crypto-muted mb-4">Current market intelligence from Regime API</p>
+          <div class="flex items-center gap-3">
+            <Badge variant="success">Bullish</Badge>
+            <span class="text-sm text-crypto-muted">72% confidence</span>
           </div>
-          <div class="flex items-center justify-between py-2 border-b border-crypto-border/30 text-sm">
-            <div class="flex items-center gap-2">
-              <div class="w-2 h-2 rounded-full bg-crypto-cyan" />
-              <span class="text-crypto-text">RegimeFilter</span>
+          <div class="mt-4 space-y-3">
+            <div class="flex items-center justify-between text-sm">
+              <span class="text-crypto-muted">Fear &amp; Greed</span>
+              <span class="text-crypto-text font-mono">65</span>
             </div>
-            <span class="text-crypto-muted font-mono text-xs">bull → proceed</span>
-          </div>
-          <div class="flex items-center justify-between py-2 text-sm">
-            <div class="flex items-center gap-2">
-              <div class="w-2 h-2 rounded-full bg-crypto-gold" />
-              <span class="text-crypto-text">MarketIntel</span>
+            <div class="flex items-center justify-between text-sm">
+              <span class="text-crypto-muted">BTC Dominance</span>
+              <span class="text-crypto-text font-mono">58.2%</span>
             </div>
-            <span class="text-crypto-muted font-mono text-xs">BTCUSDT scanned</span>
+            <div class="flex items-center justify-between text-sm">
+              <span class="text-crypto-muted">Action</span>
+              <Badge variant="info">Long Bias</Badge>
+            </div>
           </div>
-        </div>
-      </Card>
+        </Card>
+
+        <Card bordered>
+          <h2 class="text-lg font-semibold text-crypto-text mb-2">Recent Executions</h2>
+          <p class="text-sm text-crypto-muted mb-4">Latest bot pipeline activity</p>
+          <div class="space-y-3">
+            <div class="flex items-center justify-between py-2 border-b border-crypto-border/30 text-sm">
+              <div class="flex items-center gap-2">
+                <div class="w-2 h-2 rounded-full bg-crypto-green" />
+                <span class="text-crypto-text">END_LOOP</span>
+              </div>
+              <span class="text-crypto-muted font-mono text-xs">COMPLETED</span>
+            </div>
+            <div class="flex items-center justify-between py-2 border-b border-crypto-border/30 text-sm">
+              <div class="flex items-center gap-2">
+                <div class="w-2 h-2 rounded-full bg-crypto-cyan" />
+                <span class="text-crypto-text">RegimeFilter</span>
+              </div>
+              <span class="text-crypto-muted font-mono text-xs">bull → proceed</span>
+            </div>
+            <div class="flex items-center justify-between py-2 text-sm">
+              <div class="flex items-center gap-2">
+                <div class="w-2 h-2 rounded-full bg-crypto-gold" />
+                <span class="text-crypto-text">MarketIntel</span>
+              </div>
+              <span class="text-crypto-muted font-mono text-xs">BTCUSDT scanned</span>
+            </div>
+          </div>
+        </Card>
+      </div>
     </div>
   </div>
 </Layout>
