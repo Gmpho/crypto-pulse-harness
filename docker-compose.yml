@@ -1,0 +1,56 @@
+# Crypto Pulse 2026 — Full Stack Docker Deployment
+# ──────────────────────────────────────────────────
+# docker compose up --build -d
+# docker compose logs -f
+
+services:
+  # ── Main Agent Runtime ──
+  agent:
+    build: .
+    container_name: crypto-pulse-agent
+    command: ["run", "--mode", "paper", "--symbol", "BTCUSDT"]
+    env_file: .env
+    volumes:
+      - ./logs:/app/logs
+      - ./SKILL.md:/app/SKILL.md
+    depends_on:
+      - mcp-coingecko
+      - mcp-binance
+      - mcp-coinglass
+      - mcp-regime
+    restart: unless-stopped
+
+  # ── MCP Servers (Future: standalone HTTP endpoints) ──
+  mcp-coingecko:
+    image: python:3.11-slim
+    container_name: mcp-coingecko
+    command: ["tail", "-f", "/dev/null"]  # Placeholder
+    restart: unless-stopped
+
+  mcp-binance:
+    image: python:3.11-slim
+    container_name: mcp-binance
+    command: ["tail", "-f", "/dev/null"]
+    restart: unless-stopped
+
+  mcp-coinglass:
+    image: python:3.11-slim
+    container_name: mcp-coinglass
+    command: ["tail", "-f", "/dev/null"]
+    restart: unless-stopped
+
+  mcp-regime:
+    image: python:3.11-slim
+    container_name: mcp-regime
+    command: ["tail", "-f", "/dev/null"]
+    restart: unless-stopped
+
+  # ── Regime Webhook Server ──
+  webhook:
+    build: .
+    container_name: crypto-pulse-webhook
+    command: ["webhook", "--host", "0.0.0.0", "--port", "8010"]
+    ports:
+      - "8010:8010"
+    env_file: .env
+    restart: unless-stopped

@@ -1,0 +1,95 @@
+# ==============================================================================
+# Crypto Pulse 2026: Sovereign Agentic AI Trading Engine .gitignore
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Security & Credentials (CRITICAL for Crypto & Agentic AI)
+# ------------------------------------------------------------------------------
+.env
+.env.local
+.env.*.local
+*.env
+*.pem
+*.key
+*.crt
+*_key.json
+*_secret.json
+cdp_secret*.json
+agentic_wallet_key*.json
+*.p12
+
+# ------------------------------------------------------------------------------
+# Python Environments & Build Artifacts
+# ------------------------------------------------------------------------------
+.venv/
+venv/
+env/
+ENV/
+build/
+dist/
+*.egg-info/
+.eggs/
+sdist/
+wheels/
+*.whl
+
+# ------------------------------------------------------------------------------
+# Bytecode & Caches
+# ------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# ------------------------------------------------------------------------------
+# Audit Logs, Telemetry & Time-Series Data
+# ------------------------------------------------------------------------------
+logs/
+*.log
+audit_telemetry.json
+*.db
+*.sqlite
+*.sqlite3
+
+# ------------------------------------------------------------------------------
+# IDE & Agent Config Caches
+# ------------------------------------------------------------------------------
+.vscode/
+.idea/
+.gemini/
+.claude/
+.cursor/
+.opencode/
+.continue/
+.warp/
+.windsurf/
+.roo/
+.trae/
+.qoder/
+.kilocode/
+.kiro/
+.factory/
+.augment/
+.codebuddy/
+.codewhale/
+.codex/
+.github/copilot-instructions.md
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ------------------------------------------------------------------------------
+# Temporary & Scratch Space
+# ------------------------------------------------------------------------------
+tmp/
+.tmp/
+scratch/
+

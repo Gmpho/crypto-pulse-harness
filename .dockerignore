@@ -1,0 +1,50 @@
+# ==============================================================================
+# Crypto Pulse 2026: Sovereign Agentic AI Trading Engine .dockerignore
+# ==============================================================================
+
+# Version Control
+.git/
+.gitignore
+.gitattributes
+
+# Secrets & Environment Configuration (Must be injected at runtime)
+.env
+.env.*
+*.pem
+*.key
+*_secret.json
+cdp_secret*.json
+
+# Python Virtual Environments & Cache
+.venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Telemetry & Audit Logs
+logs/
+*.log
+audit_telemetry.json
+
+# Development & Test Files
+tests/
+.vscode/
+.idea/
+*.md
+!README.md
+!SKILL.md
+
+# OS & Temporary Files
+.DS_Store
+Thumbs.db
+tmp/
+.tmp/

@@ -1,0 +1,84 @@
+"""Configuration module for Crypto Pulse 2026."""
+
+import os
+from typing import Literal, Optional
+from pydantic import Field
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    mode: Literal["paper", "live", "backtest"] = Field(
+        default="paper", description="Execution mode"
+    )
+    default_symbol: str = Field(default="BTCUSDT", description="Default trading pair")
+    max_trade_allocation_usd: float = Field(
+        default=200.0, description="Hard cap on trade size in USD"
+    )
+    max_slippage: float = Field(
+        default=0.005, description="Maximum allowable slippage (0.5%)"
+    )
+    max_swarm_steps: int = Field(
+        default=5, description="Maximum loop iterations before forced halt"
+    )
+
+    # MCP Endpoints
+    coingecko_mcp_url: str = Field(
+        default="http://localhost:8001", description="CoinGecko MCP server URL"
+    )
+    binance_mcp_url: str = Field(
+        default="http://localhost:8002", description="Binance MCP server URL"
+    )
+    coinglass_mcp_url: str = Field(
+        default="http://localhost:8003", description="CoinGlass MCP server URL"
+    )
+    regime_mcp_url: str = Field(
+        default="http://localhost:8004", description="Regime API MCP server URL"
+    )
+
+    # API Keys
+    binance_api_key: str = Field(default="", description="Binance API Key")
+    binance_secret_key: str = Field(default="", description="Binance Secret Key")
+    coingecko_api_key: str = Field(default="", description="CoinGecko API Key")
+    coinglass_api_key: str = Field(default="", description="CoinGlass API Key")
+    regime_api_key: str = Field(default="", description="Regime API Key")
+
+    # LLM Provider Keys
+    openai_api_key: str = Field(default="", description="OpenAI API Key")
+    anthropic_api_key: str = Field(default="", description="Anthropic API Key")
+    llm_primary_model: str = Field(default="gpt-4o", description="Primary LLM model")
+    llm_fallback_model: str = Field(
+        default="claude-sonnet-4-20250514", description="Fallback LLM model"
+    )
+
+    # Coinbase x402 Protocol / Agentic Wallet
+    x402_enabled: bool = Field(default=True, description="Enable Coinbase x402 payments")
+    cdp_api_key_id: str = Field(default="", description="CDP API Key ID")
+    cdp_api_key_secret: str = Field(default="", description="CDP API Key Secret")
+    cdp_wallet_secret: str = Field(default="", description="CDP Wallet Secret")
+    cdp_network_id: str = Field(
+        default="base-sepolia", description="Network for Agentic Wallet"
+    )
+    x402_agentic_wallet_address: str = Field(
+        default="", description="Agentic wallet address on Base"
+    )
+    x402_max_payment_usdc: float = Field(
+        default=0.1, description="Max USDC per x402 micropayment"
+    )
+
+    # WebSocket Streaming
+    websocket_enabled: bool = Field(default=False, description="Enable WebSocket streaming")
+    websocket_pairs: str = Field(
+        default="btcusdt,ethusdt,solusdt", description="Comma-separated WebSocket pairs"
+    )
+
+    # Multi-Pair Scanning
+    multi_pair_scan: bool = Field(default=True, description="Enable top-10 coin scanning")
+    top_n_pairs: int = Field(default=10, description="Number of top coins to scan")
+
+    class Config:
+        env_file = ".env"
+        env_file_encoding = "utf-8"
+        extra = "ignore"
+
+
+settings = Settings()
