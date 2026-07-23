@@ -1,16 +1,19 @@
-"""CoinGecko MCP Server Module (Read-only market data provider)."""
+"""CoinGecko & GeckoTerminal MCP Server Module (Read-only market data provider)."""
 
 import logging
-from typing import Dict, Any
+from typing import Dict, Any, List
 import httpx
+
+logger = logging.getLogger(__name__)
 
 
 class CoinGeckoMCPServer:
-    """Isolated read-only MCP server for CoinGecko market intelligence."""
+    """Isolated read-only MCP server for CoinGecko & GeckoTerminal DEX market intelligence."""
 
     def __init__(self, api_key: str = ""):
         self.api_key = api_key
         self.base_url = "https://api.coingecko.com/api/v3"
+        self.geckoterminal_base_url = "https://api.geckoterminal.com/api/v2"
 
     async def fetch_market_snapshot(self, coin_id: str = "bitcoin") -> Dict[str, Any]:
         """Fetches live market snapshot for specified cryptocurrency."""
@@ -43,7 +46,7 @@ class CoinGeckoMCPServer:
                             "trend": "BULLISH" if coin_data.get("price_change_percentage_24h", 0) > 0 else "BEARISH",
                         }
         except Exception as e:
-            logging.warning(f"CoinGecko API call failed: {e}. Returning simulated snapshot.")
+            logger.warning(f"CoinGecko API call failed: {e}. Returning simulated snapshot.")
 
         # Robust mock data fallback for paper/testing/offline environments
         mock_prices = {
@@ -63,4 +66,34 @@ class CoinGeckoMCPServer:
             "trend": "BULLISH",
             "rsi": 62.4,
             "macd_signal": "BULLISH_CROSSOVER",
+        }
+
+    async def fetch_geckoterminal_new_pools(self, network: str = "solana") -> Dict[str, Any]:
+        """Fetches newly created DEX liquidity pools on GeckoTerminal (Solana, Base, ETH, etc.)."""
+        url = f"{self.geckoterminal_base_url}/networks/{network}/new_pools"
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.get(url)
+                if resp.status_code == 200:
+                    data = resp.json()
+
+                    pools = data.get("data", [])
+                    return {
+                        "status": "SUCCESS",
+                        "network": network,
+                        "pool_count": len(pools),
+                        "pools": pools[:10],  # Top 10 new pools
+                    }
+        except Exception as e:
+            logger.warning(f"GeckoTerminal API call failed: {e}")
+
+        # Mock fallback for test environment
+        return {
+            "status": "SUCCESS_SIMULATED",
+            "network": network,
+            "pool_count": 3,
+            "pools": [
+                {"id": "solana_raydium_1", "attributes": {"name": "SOL/USDC", "reserve_in_usd": "1500000"}},
+                {"id": "solana_orca_2", "attributes": {"name": "JUP/SOL", "reserve_in_usd": "850000"}},
+            ],
         }

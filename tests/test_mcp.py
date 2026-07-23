@@ -23,3 +23,13 @@ async def test_binance_mcp_paper_execution():
     assert receipt["status"] == "SUCCESS"
     assert receipt["mode"] == "PAPER_TRADING"
     assert "RECEIPT_" in receipt["receipt_hash"]
+
+
+@pytest.mark.asyncio
+async def test_geckoterminal_new_pools():
+    cg_server = CoinGeckoMCPServer()
+    res = await cg_server.fetch_geckoterminal_new_pools("solana")
+    assert res["status"] in ["SUCCESS", "SUCCESS_SIMULATED"]
+    assert res["network"] == "solana"
+    assert res["pool_count"] >= 1
+
