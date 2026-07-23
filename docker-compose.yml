@@ -4,6 +4,37 @@
 # docker compose logs -f
 
 services:
+  # ── API REST Layer ──
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: crypto-pulse-api
+    ports:
+      - "8000:8000"
+    env_file: .env
+    volumes:
+      - ./logs:/app/logs
+      - ./SKILL.md:/app/SKILL.md
+    depends_on:
+      - mcp-coingecko
+      - mcp-binance
+      - mcp-coinglass
+      - mcp-regime
+    restart: unless-stopped
+
+  # ── Frontend (Astro + Tailwind, served by nginx) ──
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: crypto-pulse-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
   # ── Main Agent Runtime ──
   agent:
     build: .
@@ -20,11 +51,11 @@ services:
       - mcp-regime
     restart: unless-stopped
 
-  # ── MCP Servers (Future: standalone HTTP endpoints) ──
+  # ── MCP Servers (Placeholder) ──
   mcp-coingecko:
     image: python:3.11-slim
     container_name: mcp-coingecko
-    command: ["tail", "-f", "/dev/null"]  # Placeholder
+    command: ["tail", "-f", "/dev/null"]
     restart: unless-stopped
 
   mcp-binance:

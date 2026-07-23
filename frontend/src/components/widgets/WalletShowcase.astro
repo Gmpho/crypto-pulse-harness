@@ -1,0 +1,29 @@
+---
+import '../../styles/global.css';
+
+const integrations = [
+  { name: 'CoinGecko', icon: '🦎', desc: 'Market Snapshots & GeckoTerminal DEX' },
+  { name: 'Binance', icon: '🟡', desc: 'Spot & Futures Signed Order Vault' },
+  { name: 'GetRegime', icon: '🌐', desc: '10-Signal Macro Regime API' },
+  { name: 'CoinGlass', icon: '📊', desc: 'Funding Rates & Liquidation Data' },
+];
+---
+
+<section class="max-w-6xl mx-auto px-4">
+  <div class="text-center mb-10">
+    <h2 class="text-3xl md:text-4xl font-bold text-crypto-text mb-4">Integrated MCP Ecosystem</h2>
+    <p class="text-crypto-muted max-w-2xl mx-auto">
+      Standardized Model Context Protocol (MCP) data providers powering real-time market intelligence and order execution.
+    </p>
+  </div>
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+    {integrations.map((w) => (
+      <div class="glass-card rounded-2xl p-5 text-center hover:translate-y-[-2px] transition-all duration-300">
+        <div class="text-3xl mb-3">{w.icon}</div>
+        <h3 class="text-sm font-semibold text-crypto-text mb-1">{w.name}</h3>
+        <p class="text-xs text-crypto-muted">{w.desc}</p>
+      </div>
+    ))}
+  </div>
+</section>
+

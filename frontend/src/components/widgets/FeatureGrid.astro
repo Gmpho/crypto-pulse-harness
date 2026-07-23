@@ -1,0 +1,29 @@
+---
+import '../../styles/global.css';
+
+const features = [
+  { icon: '🤖', title: '5-Node A2A LangGraph Swarm', desc: 'RegimeFilter → Strategist → RiskManager → x402Payer → BinanceExec agent pipeline.' },
+  { icon: '🌐', title: 'GetRegime Intelligence', desc: '10-signal macro market classification (Bull, Bear, Chop) automatically halts entries in bad markets.' },
+  { icon: '🔌', title: 'Model Context Protocol (MCP)', desc: 'Isolated tool servers for CoinGecko, CoinGlass, Regime API, and Binance execution.' },
+  { icon: '🛡️', title: 'Deterministic Risk Verifier', desc: 'Out-of-band Python math verification enforcing $200 capital caps and 0.5% max slippage limits.' },
+  { icon: '💳', title: 'x402 Micropayment Client', desc: 'Coinbase CDP AgentKit integration for on-chain USDC micropayments on Base network.' },
+  { icon: '🔀', title: 'Multi-Provider LLM Router', desc: 'OpenAI GPT-4o primary with automatic failover to Anthropic Claude Sonnet during rate limits.' },
+];
+---
+
+<section id="features" class="max-w-6xl mx-auto px-4">
+  <div class="text-center mb-12">
+    <h2 class="text-3xl md:text-4xl font-bold text-crypto-text mb-4">Built for Autonomous AI Trading</h2>
+    <p class="text-crypto-muted max-w-2xl mx-auto">Production-grade multi-agent architecture engineered for zero unauthorized trades and maximum capital protection.</p>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+    {features.map((f) => (
+      <div class="glass-card rounded-2xl p-6 hover:translate-y-[-2px] transition-all duration-300">
+        <div class="w-12 h-12 rounded-xl bg-crypto-purple/10 flex items-center justify-center text-xl mb-4">{f.icon}</div>
+        <h3 class="text-lg font-semibold text-crypto-text mb-2">{f.title}</h3>
+        <p class="text-sm text-crypto-muted leading-relaxed">{f.desc}</p>
+      </div>
+    ))}
+  </div>
+</section>

@@ -1,0 +1,51 @@
+---
+import '../../styles/global.css';
+
+const items = [
+  { icon: '🔑', title: 'Vault Credential Isolation', desc: 'Secrets (Binance API Key/Secret, CDP Keys) remain in isolated write-only MCP servers. LLM prompts never touch raw secret keys.' },
+  { icon: '🛡️', title: 'Pre-Trade Regime Gatekeeping', desc: 'GetRegime market intelligence automatically halts or downsizes new entries if market regime is BEAR or CHOP with low confidence.' },
+  { icon: '📐', title: 'Out-of-Band Risk Verification', desc: 'Trade signals must pass through non-LLM, deterministic Python math verification (RiskVerifier) before reaching execution vaults.' },
+  { icon: '🐳', title: 'Container & Version Control Masking', desc: 'Strict .gitignore and .dockerignore rules mask all .env, *.key, *.pem, and log files from container builds.' },
+];
+
+const trustStats = [
+  { value: '$200', label: 'Max Per Trade' },
+  { value: '0.5%', label: 'Max Slippage' },
+  { value: '100%', label: 'Deterministic Risk' },
+  { value: '41/41', label: 'Tests Verified' },
+];
+---
+
+<section id="security" class="max-w-6xl mx-auto px-4">
+  <div class="text-center mb-12">
+    <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-crypto-green/10 text-crypto-green border border-crypto-green/20 mb-4">
+      Institutional Agent Security
+    </div>
+    <h2 class="text-3xl md:text-4xl font-bold text-crypto-text mb-4">Capital & Credential<br />Protection Invariants</h2>
+    <p class="text-crypto-muted max-w-2xl mx-auto">
+      Built with zero-trust architectural boundaries. AI agents operate strictly within verified mathematical risk limits.
+    </p>
+  </div>
+
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-12">
+    {items.map((item) => (
+      <div class="glass-card rounded-2xl p-6 hover:translate-y-[-2px] transition-all duration-300">
+        <div class="w-12 h-12 rounded-xl bg-crypto-cyan/10 flex items-center justify-center text-xl mb-4">{item.icon}</div>
+        <h3 class="text-lg font-semibold text-crypto-text mb-2">{item.title}</h3>
+        <p class="text-sm text-crypto-muted leading-relaxed">{item.desc}</p>
+      </div>
+    ))}
+  </div>
+
+  <div class="glass-card rounded-2xl p-8">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-8">
+      {trustStats.map((s) => (
+        <div class="text-center">
+          <div class="text-2xl md:text-3xl font-bold text-crypto-cyan mb-1">{s.value}</div>
+          <div class="text-sm text-crypto-muted">{s.label}</div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

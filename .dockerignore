@@ -36,7 +36,7 @@ logs/
 audit_telemetry.json
 
 # Development & Test Files
-tests/
+# tests/  # Included for api container test execution
 .vscode/
 .idea/
 *.md
