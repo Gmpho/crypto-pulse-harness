@@ -1,26 +1,6 @@
 ---
+import { Navbar } from './Navbar';
 import '../../styles/global.css';
 ---
 
-<header class="fixed top-0 left-0 right-0 z-50 border-b border-crypto-border/50" style="background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(12px);">
-  <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-    <a href="/" class="flex items-center gap-2.5">
-      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-crypto-purple to-crypto-cyan flex items-center justify-center">
-        <span class="text-white font-bold text-sm">P</span>
-      </div>
-      <span class="text-lg font-bold text-crypto-text">Crypto<span class="text-crypto-purple">Pulse</span></span>
-    </a>
-
-    <div class="hidden md:flex items-center gap-8">
-      <a href="/" class="text-sm text-crypto-muted hover:text-crypto-text transition-colors">Home</a>
-      <a href="#features" class="text-sm text-crypto-muted hover:text-crypto-text transition-colors">Architecture</a>
-      <a href="#security" class="text-sm text-crypto-muted hover:text-crypto-text transition-colors">Security Invariants</a>
-      <a href="/dashboard" class="text-sm text-crypto-muted hover:text-crypto-text transition-colors">Bot Dashboard</a>
-    </div>
-
-    <div class="flex items-center gap-3">
-      <a href="/dashboard" class="inline-flex px-5 py-2.5 text-sm font-semibold rounded-xl bg-crypto-purple text-white hover:bg-purple-500 transition-all duration-200 shadow-lg shadow-crypto-purple/25">Dashboard</a>
-    </div>
-
-  </nav>
-</header>
+<Navbar client:load />
