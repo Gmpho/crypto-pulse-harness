@@ -1,10 +1,10 @@
 ---
 import Layout from '../components/layout/Layout.astro';
-import FeatureGrid from '../components/widgets/FeatureGrid.astro';
-import StatsBar from '../components/widgets/StatsBar.astro';
-import SecurityShowcase from '../components/widgets/SecurityShowcase.astro';
-import WalletShowcase from '../components/widgets/WalletShowcase.astro';
-import CTASection from '../components/widgets/CTASection.astro';
+import { FeatureGrid } from '../components/widgets/FeatureGrid';
+import { StatsBar } from '../components/widgets/StatsBar';
+import { SecurityShowcase } from '../components/widgets/SecurityShowcase';
+import { EcosystemShowcase } from '../components/widgets/EcosystemShowcase';
+import { CTASection } from '../components/widgets/CTASection';
 import { PriceTicker } from '../components/widgets/PriceTicker';
 import '../styles/global.css';
 ---
@@ -15,25 +15,25 @@ import '../styles/global.css';
     <div class="max-w-6xl mx-auto px-4 text-center relative z-10">
       <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-crypto-purple/10 border border-crypto-purple/20 text-crypto-purple text-sm font-medium mb-8">
         <span class="w-2 h-2 rounded-full bg-crypto-purple animate-pulse" />
-        Autonomous AI Trading Swarm v0.2.0 Active
+        Automated AI Crypto Trading Engine Active
       </div>
 
       <h1 class="text-5xl md:text-7xl font-extrabold leading-tight mb-6">
-        <span class="text-crypto-text">Sovereign Agentic AI<br /></span>
-        <span class="gradient-text">Crypto Trading Engine</span>
+        <span class="text-crypto-text">Automate Your Strategy with<br /></span>
+        <span class="gradient-text">AI Precision &amp; Protection</span>
       </h1>
 
       <p class="text-lg md:text-xl text-crypto-muted max-w-2xl mx-auto mb-10">
-        A self-correcting 5-node LangGraph agent swarm with Model Context Protocol (MCP) data feeds, GetRegime market intelligence, and deterministic out-of-band risk verification.
+        CryptoPulse runs an intelligent 24/7 trading bot that monitors market trends, enforces strict risk limits, and executes optimal trades automatically.
       </p>
 
       <div class="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
         <a href="/dashboard" class="inline-flex px-8 py-4 text-base font-semibold rounded-xl bg-crypto-purple text-white hover:bg-purple-500 transition-all duration-200 shadow-lg shadow-crypto-purple/25">
-          Launch Bot Dashboard
+          Open Bot Dashboard
         </a>
         <a href="#features" class="inline-flex px-8 py-4 text-base font-semibold rounded-xl glass-card text-crypto-text hover:bg-crypto-card transition-all duration-200 gap-2">
-          <span>Swarm Architecture</span>
-          <span class="text-crypto-muted">↓</span>
+          <span>Explore Features</span>
+          <span class="text-crypto-muted">&darr;</span>
         </a>
       </div>
 
@@ -41,24 +41,24 @@ import '../styles/global.css';
     </div>
   </section>
 
-
   <section class="pb-24">
-    <StatsBar />
+    <StatsBar client:load />
   </section>
 
   <section class="pb-24">
-    <FeatureGrid />
+    <FeatureGrid client:load />
   </section>
 
   <section class="pb-24">
-    <SecurityShowcase />
+    <SecurityShowcase client:load />
   </section>
 
   <section class="pb-24">
-    <WalletShowcase />
+    <EcosystemShowcase client:load />
   </section>
 
   <section class="pb-24">
-    <CTASection />
+    <CTASection client:load />
   </section>
 </Layout>
+
