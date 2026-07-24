@@ -124,7 +124,7 @@ This document summarizes the technical research, architecture, installation comm
 
 ### Package Installation Command
 ```bash
-cd "/home/giftmpho/crypto pulse 2026"
+cd "/home/name/crypto pulse 2026"
 source .venv/bin/activate
 pip install -e .
 ```
