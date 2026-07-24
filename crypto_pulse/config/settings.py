@@ -2,7 +2,7 @@
 
 import os
 from typing import Literal, Optional
-from pydantic import Field
+from pydantic import Field, ConfigDict
 from pydantic_settings import BaseSettings
 
 
@@ -75,10 +75,25 @@ class Settings(BaseSettings):
     multi_pair_scan: bool = Field(default=True, description="Enable top-10 coin scanning")
     top_n_pairs: int = Field(default=10, description="Number of top coins to scan")
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
-        extra = "ignore"
+    # Bring Your Own Keys (BYOK) & Multi-Tenant Security
+    vault_master_key: str = Field(default="", description="Master base64 AES key for BYOK key vault")
+    byok_enabled: bool = Field(default=True, description="Enable multi-tenant BYOK credentials")
+
+    # Dynamic Universal Token Indexer
+    token_index_ttl_seconds: int = Field(default=900, description="Token index cache TTL in seconds")
+    dexscreener_search_enabled: bool = Field(default=True, description="Enable DexScreener search for 10,000+ coins")
+
+    # Vector RAG Settings
+    vector_rag_enabled: bool = Field(default=True, description="Enable low-latency Vector RAG for chat")
+    max_rag_results: int = Field(default=3, description="Top-k RAG search results")
+
+    model_config = ConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
 
 settings = Settings()
+
+

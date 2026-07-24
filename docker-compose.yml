@@ -1,7 +1,8 @@
-# Crypto Pulse 2026 — Full Stack Docker Deployment
-# ──────────────────────────────────────────────────
-# docker compose up --build -d
-# docker compose logs -f
+# Crypto Pulse 2026 — Production Full-Stack Docker Deployment
+# ─────────────────────────────────────────────────────────────
+# Usage:
+#   docker compose up --build -d
+#   docker compose logs -f
 
 services:
   # ── API REST Layer ──
@@ -18,12 +19,24 @@ services:
     volumes:
       - ./logs:/app/logs
       - ./SKILL.md:/app/SKILL.md
-    depends_on:
-      - ollama
-      - mcp-coingecko
-      - mcp-binance
-      - mcp-coinglass
-      - mcp-regime
+    networks:
+      - frontend-net
+      - backend-net
+      - mcp-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.5'
+          memory: 1024M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
     restart: unless-stopped
 
   # ── Frontend (Astro + Tailwind, served by nginx) ──
@@ -35,12 +48,22 @@ services:
     ports:
       - "80:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    networks:
+      - frontend-net
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
     restart: unless-stopped
 
   # ── Main Agent Runtime ──
   agent:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     container_name: crypto-pulse-agent
     command: ["run", "--mode", "paper", "--symbol", "BTCUSDT"]
     env_file: .env
@@ -50,11 +73,16 @@ services:
       - ./logs:/app/logs
       - ./SKILL.md:/app/SKILL.md
     depends_on:
-      - ollama
-      - mcp-coingecko
-      - mcp-binance
-      - mcp-coinglass
-      - mcp-regime
+      api:
+        condition: service_healthy
+    networks:
+      - backend-net
+      - mcp-net
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
     restart: unless-stopped
 
   # ── Ollama Local LLM Engine ──
@@ -65,42 +93,18 @@ services:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
+    networks:
+      - backend-net
     restart: unless-stopped
 
-  # ── MCP Servers (Placeholder) ──
-  mcp-coingecko:
-    image: python:3.11-slim
-    container_name: mcp-coingecko
-    command: ["tail", "-f", "/dev/null"]
-    restart: unless-stopped
-
-  mcp-binance:
-    image: python:3.11-slim
-    container_name: mcp-binance
-    command: ["tail", "-f", "/dev/null"]
-    restart: unless-stopped
-
-  mcp-coinglass:
-    image: python:3.11-slim
-    container_name: mcp-coinglass
-    command: ["tail", "-f", "/dev/null"]
-    restart: unless-stopped
-
-  mcp-regime:
-    image: python:3.11-slim
-    container_name: mcp-regime
-    command: ["tail", "-f", "/dev/null"]
-    restart: unless-stopped
-
-  # ── Regime Webhook Server ──
-  webhook:
-    build: .
-    container_name: crypto-pulse-webhook
-    command: ["webhook", "--host", "0.0.0.0", "--port", "8010"]
-    ports:
-      - "8010:8010"
-    env_file: .env
-    restart: unless-stopped
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+  mcp-net:
+    driver: bridge
+    internal: true
 
 volumes:
   ollama_data:

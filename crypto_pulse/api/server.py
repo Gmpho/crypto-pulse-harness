@@ -1,8 +1,7 @@
-"""FastAPI REST Layer for Crypto Pulse 2026 — cleanly separates frontend from core logic."""
-
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from crypto_pulse.api.routes import regime, market, backtest, execution, bot, memory, chat
 
@@ -18,8 +17,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Crypto Pulse 2026 API",
+    description="Agentic Crypto Trading Platform REST & Streaming API layer.",
     version="0.2.0",
     lifespan=lifespan,
+    docs_url="/docs",
+    redoc_url="/redoc",
 )
 
 app.add_middleware(
@@ -30,6 +32,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.exception_handler(ValueError)
+async def value_error_handler(request: Request, exc: ValueError):
+    """Handles domain validation errors cleanly."""
+    logger.warning(f"Validation error on {request.url}: {exc}")
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={"status": "error", "code": 400, "message": str(exc)},
+    )
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """Catches unhandled errors and logs telemetry safely."""
+    logger.error(f"Unhandled server exception on {request.url}: {exc}")
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"status": "error", "code": 500, "message": "Internal Server Error"},
+    )
+
+
 app.include_router(regime.router, prefix="/api/v1")
 app.include_router(market.router, prefix="/api/v1")
 app.include_router(backtest.router, prefix="/api/v1")
@@ -39,7 +62,7 @@ app.include_router(memory.router, prefix="/api/v1")
 app.include_router(chat.router)
 
 
-
-@app.get("/health")
+@app.get("/health", tags=["system"])
 async def health():
     return {"status": "ok", "service": "crypto-pulse-api", "version": "0.2.0"}
+
