@@ -50,7 +50,7 @@ async def chat_assistant_endpoint(payload: ChatRequest) -> ChatResponse:
         web_snippets = []
         web_context_str = ""
         if payload.enable_web_search:
-            web_snippets = await web_search_provider.search_web(payload.message, max_results=2)
+            web_snippets = await web_search_provider.search_web(payload.message, max_results=3)
             if web_snippets:
                 web_context_str = "\nLive Web Search Context:\n" + "\n".join(
                     [f"- [{s['source']}]: {s['snippet']}" for s in web_snippets]
@@ -62,7 +62,10 @@ async def chat_assistant_endpoint(payload: ChatRequest) -> ChatResponse:
             f"({regime_data.get('confidence', 0)}% confidence).\n"
             f"Bitcoin Price: ${market_snapshot.get('price_usd', 0):,.2f}.\n"
             f"{web_context_str}\n"
-            "Provide helpful, concise, and mathematically sound market insights. Keep responses concise for 8GB RAM optimization."
+            "INSTRUCTIONS:\n"
+            "1. When Live Web Search Context is provided above, directly synthesize those specific live news headlines and information into your response.\n"
+            "2. Cite the news topics or findings accurately.\n"
+            "3. Keep responses concise, clear, and mathematically sound."
         )
 
         user_prompt = payload.message
