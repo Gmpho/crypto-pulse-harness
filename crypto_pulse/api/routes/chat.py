@@ -5,6 +5,7 @@ and live bot status using Multi-Provider LLM Router (Ollama local/cloud, Groq, O
 """
 
 import logging
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -22,6 +23,23 @@ llm_router = LLMRouter(ollama_model="tinyllama")
 regime_mcp = RegimeMCPServer()
 coingecko_mcp = CoinGeckoMCPServer()
 web_search_provider = WebSearchProvider()
+
+SMALL_TALK_PHRASES = {
+    "hello", "hi", "hey", "thanks", "thank you", "cool", "you god",
+    "good morning", "good evening", "bye", "cool thanks", "thanks you very much"
+}
+
+
+def should_trigger_web_search(message: str) -> bool:
+    """Determines if a query requires live web search or is small talk/greeting."""
+    clean = message.strip().lower().rstrip("!.,?")
+    if clean in SMALL_TALK_PHRASES:
+        return False
+    # Skip search if it's a very short greeting/acknowledgment without market terms
+    words = clean.split()
+    if len(words) <= 2 and clean in {"hello", "hi", "hey", "you god", "thanks"}:
+        return False
+    return True
 
 
 class ChatRequest(BaseModel):
@@ -45,11 +63,14 @@ async def chat_assistant_endpoint(payload: ChatRequest) -> ChatResponse:
         # 1. Fetch real-time market context
         regime_data = await regime_mcp.fetch_regime()
         market_snapshot = await coingecko_mcp.fetch_market_snapshot(coin_id="bitcoin")
+        current_date_str = datetime.now(timezone.utc).strftime("%A, %B %d, %Y")
 
-        # 2. Web Search RAG context injection
+        # 2. Web Search RAG context injection (with smart small talk filtering)
         web_snippets = []
         web_context_str = ""
-        if payload.enable_web_search:
+        need_search = payload.enable_web_search and should_trigger_web_search(payload.message)
+
+        if need_search:
             web_snippets = await web_search_provider.search_web(payload.message, max_results=3)
             if web_snippets:
                 web_context_str = "\nLive Web Search Context:\n" + "\n".join(
@@ -58,14 +79,15 @@ async def chat_assistant_endpoint(payload: ChatRequest) -> ChatResponse:
 
         system_prompt = (
             "You are CryptoPulse AI, an expert agentic crypto trading assistant.\n"
+            f"Today's Date: {current_date_str} (UTC).\n"
             f"Current Market Regime: {regime_data.get('regime', 'unknown').upper()} "
             f"({regime_data.get('confidence', 0)}% confidence).\n"
             f"Bitcoin Price: ${market_snapshot.get('price_usd', 0):,.2f}.\n"
             f"{web_context_str}\n"
             "INSTRUCTIONS:\n"
-            "1. When Live Web Search Context is provided above, directly synthesize those specific live news headlines and information into your response.\n"
-            "2. Cite the news topics or findings accurately.\n"
-            "3. Keep responses concise, clear, and mathematically sound."
+            "1. Respond naturally and politely to greetings or general chat.\n"
+            "2. When Live Web Search Context is provided above, synthesize those specific news headlines into your response.\n"
+            "3. Keep responses concise, clear, professional, and mathematically sound."
         )
 
         user_prompt = payload.message
