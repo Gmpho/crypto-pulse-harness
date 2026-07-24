@@ -1,4 +1,4 @@
-"""AI Chat Assistant API Endpoint for CryptoPulse with Web Search RAG & 8GB RAM Optimization.
+"""AI Chat Assistant API Endpoint for CryptoPulse with Web Search RAG & Conversation Memory.
 
 Provides conversational AI responses for market intelligence, web research, strategy queries,
 and live bot status using Multi-Provider LLM Router (Ollama local/cloud, Groq, OpenRouter).
@@ -6,7 +6,7 @@ and live bot status using Multi-Provider LLM Router (Ollama local/cloud, Groq, O
 
 import logging
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -42,8 +42,14 @@ def should_trigger_web_search(message: str) -> bool:
     return True
 
 
+class ChatMessageItem(BaseModel):
+    sender: str = Field(..., json_schema_extra={"example": "user"})
+    text: str = Field(..., json_schema_extra={"example": "What is the latest news for Bitcoin?"})
+
+
 class ChatRequest(BaseModel):
     message: str = Field(..., json_schema_extra={"example": "What is the latest news and market regime for Bitcoin?"})
+    history: Optional[List[ChatMessageItem]] = Field(default_factory=list)
     symbol: Optional[str] = Field("BTCUSDT", json_schema_extra={"example": "BTCUSDT"})
     enable_web_search: bool = Field(True, json_schema_extra={"example": True})
 
@@ -77,6 +83,15 @@ async def chat_assistant_endpoint(payload: ChatRequest) -> ChatResponse:
                     [f"- [{s['source']}]: {s['snippet']}" for s in web_snippets]
                 )
 
+        # 3. Format Multi-Turn Conversation History
+        history_str = ""
+        if payload.history:
+            turns = [
+                f"{'User' if item.sender == 'user' else 'Assistant'}: {item.text}"
+                for item in payload.history[-6:]
+            ]
+            history_str = "\nRecent Conversation History:\n" + "\n".join(turns) + "\n"
+
         system_prompt = (
             "You are CryptoPulse AI, an expert agentic crypto trading assistant.\n"
             f"Today's Date: {current_date_str} (UTC).\n"
@@ -84,10 +99,12 @@ async def chat_assistant_endpoint(payload: ChatRequest) -> ChatResponse:
             f"({regime_data.get('confidence', 0)}% confidence).\n"
             f"Bitcoin Price: ${market_snapshot.get('price_usd', 0):,.2f}.\n"
             f"{web_context_str}\n"
+            f"{history_str}\n"
             "INSTRUCTIONS:\n"
-            "1. Respond naturally and politely to greetings or general chat.\n"
-            "2. When Live Web Search Context is provided above, synthesize those specific news headlines into your response.\n"
-            "3. Keep responses concise, clear, professional, and mathematically sound."
+            "1. Maintain multi-turn context continuity using Recent Conversation History when relevant.\n"
+            "2. Respond naturally and politely to greetings or general chat.\n"
+            "3. When Live Web Search Context is provided above, synthesize those specific news headlines into your response.\n"
+            "4. Keep responses concise, clear, professional, and mathematically sound."
         )
 
         user_prompt = payload.message

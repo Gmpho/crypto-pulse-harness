@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Bot, Send, Sparkles, User, RefreshCw } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Bot, Send, Sparkles, User, RefreshCw, Trash2 } from 'lucide-react';
 
 interface ChatMessage {
   sender: 'user' | 'assistant';
@@ -7,33 +7,91 @@ interface ChatMessage {
   provider?: string;
 }
 
+const INITIAL_MESSAGES: ChatMessage[] = [
+  {
+    sender: 'assistant',
+    text: 'Hello! I am your CryptoPulse AI Agent. Ask me about current market regimes, token technicals, or strategy execution.',
+    provider: 'groq',
+  },
+];
+
 export function ChatAssistant() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      sender: 'assistant',
-      text: 'Hello! I am your CryptoPulse AI Agent. Ask me about current market regimes, token technicals, or strategy execution.',
-      provider: 'groq',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('cryptopulse_chat_history');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed;
+          }
+        }
+      } catch (e) {
+        console.error('Failed to load chat history from localStorage', e);
+      }
+    }
+    return INITIAL_MESSAGES;
+  });
+
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+
+  // Auto-save messages to localStorage
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('cryptopulse_chat_history', JSON.stringify(messages));
+      } catch (e) {
+        console.error('Failed to save chat history to localStorage', e);
+      }
+    }
+  }, [messages]);
+
+  // Auto-scroll chat view to bottom on new message
+  useEffect(() => {
+    if (chatContainerRef.current) {
+      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+    }
+  }, [messages, loading]);
+
+  const handleClearHistory = () => {
+    setMessages(INITIAL_MESSAGES);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem('cryptopulse_chat_history');
+      } catch (e) {
+        console.error('Failed to clear chat history from localStorage', e);
+      }
+    }
+  };
 
   const handleSend = async (e: React.SyntheticEvent) => {
     e.preventDefault();
-
 
     if (!input.trim() || loading) return;
 
     const userText = input.trim();
     setInput('');
-    setMessages((prev) => [...prev, { sender: 'user', text: userText }]);
+    const updatedMessages: ChatMessage[] = [...messages, { sender: 'user', text: userText }];
+    setMessages(updatedMessages);
     setLoading(true);
 
     try {
+      // Build conversation history for multi-turn AI memory (last 6 turns)
+      const historyPayload = updatedMessages.slice(-7, -1).map((m) => ({
+        sender: m.sender,
+        text: m.text,
+      }));
+
       const res = await fetch('/api/v1/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: userText, symbol: 'BTCUSDT' }),
+        body: JSON.stringify({
+          message: userText,
+          history: historyPayload,
+          symbol: 'BTCUSDT',
+        }),
       });
 
       if (res.ok) {
@@ -69,13 +127,23 @@ export function ChatAssistant() {
             <p className="text-xs text-crypto-muted">Multi-Model Agent &amp; Market Intelligence</p>
           </div>
         </div>
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-crypto-green/10 text-crypto-green border border-crypto-green/20">
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>Active</span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleClearHistory}
+            title="Clear Chat History"
+            className="p-1.5 rounded-lg bg-slate-800/60 hover:bg-red-500/20 text-crypto-muted hover:text-red-400 border border-crypto-border/40 transition-all duration-200"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-crypto-green/10 text-crypto-green border border-crypto-green/20">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Active</span>
+          </div>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto space-y-3 pr-2">
+      <div ref={chatContainerRef} className="flex-1 overflow-y-auto space-y-3 pr-2 scroll-smooth">
         {messages.map((m, idx) => (
           <div
             key={idx}
