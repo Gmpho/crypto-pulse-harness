@@ -21,4 +21,4 @@ cdp-sdk>=1.0.0
 fastapi>=0.110.0
 uvicorn[standard]>=0.27.0
 binance-connector>=3.5.0
-
+ddgs>=6.0.0
