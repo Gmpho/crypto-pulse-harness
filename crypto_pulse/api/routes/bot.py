@@ -1,8 +1,9 @@
 """Bot control and configuration endpoints."""
 
 import logging
-from fastapi import APIRouter, HTTPException, Body
+from fastapi import APIRouter, HTTPException, Body, Depends
 from crypto_pulse.config.settings import settings
+from crypto_pulse.api.middleware.auth import require_api_key
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["bot"])
@@ -51,7 +52,7 @@ async def bot_config():
     }
 
 
-@router.post("/bot/run")
+@router.post("/bot/run", dependencies=[Depends(require_api_key)])
 async def run_bot(symbol: str = Body(default="BTCUSDT"), mode: str = Body(default="paper")):
     from crypto_pulse.bot import CryptoPulseBot
     bot = CryptoPulseBot(mode=mode, symbol=symbol)

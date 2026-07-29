@@ -11,11 +11,12 @@ from crypto_pulse.swarm.state import BotState, TradeOrderProposal, MultiPairScan
 from crypto_pulse.context.compactor import compact_market_payload
 from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer
 from crypto_pulse.mcp.binance_server import BinanceMCPServer
-from crypto_pulse.mcp.coinglass_server import CoinGlassMCPServer
+from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
 from crypto_pulse.mcp.regime_server import RegimeMCPServer
 from crypto_pulse.devops.verifier import RiskVerifier
 from crypto_pulse.context.skill_memory import SkillMemoryManager
 from crypto_pulse.strategies.ensemble import EnsembleStrategy
+from crypto_pulse.strategies.triangular_arbitrage import TriangularArbitrageScanner
 from crypto_pulse.llm.router import LLMRouter
 from crypto_pulse.x402.payment_client import X402PaymentClient
 import pandas as pd
@@ -40,7 +41,7 @@ class SwarmAgents:
         self,
         coingecko_mcp: CoinGeckoMCPServer,
         binance_mcp: BinanceMCPServer,
-        coinglass_mcp: CoinGlassMCPServer,
+        binance_futures_mcp: BinanceFuturesMCPServer,
         regime_mcp: RegimeMCPServer,
         verifier: RiskVerifier,
         skill_memory: SkillMemoryManager,
@@ -49,13 +50,15 @@ class SwarmAgents:
     ):
         self.coingecko_mcp = coingecko_mcp
         self.binance_mcp = binance_mcp
-        self.coinglass_mcp = coinglass_mcp
+        self.binance_futures_mcp = binance_futures_mcp
         self.regime_mcp = regime_mcp
         self.verifier = verifier
         self.skill_memory = skill_memory
         self.llm_router = llm_router
         self.x402_client = x402_client
         self.strategy = EnsembleStrategy()
+        self.triangular_scanner = TriangularArbitrageScanner(starting_capital_usd=30.0)
+
 
     # ──────────────────────────────────────────────
     # NODE 1: RegimeFilter — Pre-trade market regime gate
@@ -99,14 +102,14 @@ class SwarmAgents:
             "observation": f"Regime={regime} confidence={confidence}%"
         })
 
-        coinglass_data = await self.coinglass_mcp.fetch_funding_rates("BTC")
-        rates = coinglass_data.get("funding_rates", [])
+        fut_data = await self.binance_futures_mcp.fetch_funding_rates("BTC")
+        rates = fut_data.get("funding_rates", [])
         if rates and isinstance(rates, list):
             state.funding_rate = sum(
                 abs(r.get("rate", 0)) for r in rates if isinstance(r, dict)
             ) / max(len(rates), 1)
 
-        oi_data = await self.coinglass_mcp.fetch_open_interest("BTC")
+        oi_data = await self.binance_futures_mcp.fetch_open_interest("BTC")
         state.open_interest_usd = oi_data.get("open_interest_usd", 0)
 
         return {"market_regime": regime, "regime_confidence": confidence,
@@ -225,11 +228,21 @@ class SwarmAgents:
         price = state.raw_market_snapshot.get("price_usd", proposal.target_price)
         balance = 1000.0
 
-        approved, msg, params = self.verifier.verify_proposal(
-            symbol=proposal.symbol, side=proposal.side,
-            quantity=proposal.quantity, target_price=proposal.target_price,
-            current_market_price=price, available_balance_usd=balance,
-        )
+        if proposal.side == "EXECUTE_TRIANGULAR_ARBITRAGE" and state.triangular_opportunity:
+            opp = state.triangular_opportunity
+            approved, msg, params = self.verifier.verify_triangular_arbitrage_risk(
+                triplet=opp.get("triplet", []),
+                starting_capital_usd=opp.get("starting_usd", 30.0),
+                expected_yield_usd=opp.get("expected_yield_usd", 0.0),
+                profit_pct=opp.get("profit_pct", 0.0),
+                available_balance_usd=balance,
+            )
+        else:
+            approved, msg, params = self.verifier.verify_proposal(
+                symbol=proposal.symbol, side=proposal.side,
+                quantity=proposal.quantity, target_price=proposal.target_price,
+                current_market_price=price, available_balance_usd=balance,
+            )
 
         state.risk_verdict = msg
         state.risk_adjusted_params = params
@@ -280,6 +293,26 @@ class SwarmAgents:
             return {"next_node": "END", "is_complete": True,
                     "execution_receipt": "ABORTED: No proposal"}
 
+        if proposal.side == "EXECUTE_TRIANGULAR_ARBITRAGE" and state.triangular_opportunity:
+            opp = state.triangular_opportunity
+            receipt = await self.binance_mcp.execute_triangular_arbitrage_loop(
+                triplet=opp.get("triplet", ["LTCUSDT", "LTCBTC", "BTCUSDT"]),
+                allocation_usd=opp.get("starting_usd", 30.0),
+                leg_params=opp,
+            )
+            order_id = receipt.get("order_id", "N/A")
+            fill_price = opp.get("starting_usd", 30.0)
+            receipt_str = f"TRIANGULAR_ARB_SUCCESS: Receipt={receipt.get('receipt_hash', 'N/A')} LoopID={order_id}"
+            state.binance_order_id = order_id
+            state.binance_fill_price = fill_price
+            state.working_memory.append({
+                "step": state.harness.step_count, "node": "BinanceExec",
+                "observation": receipt_str
+            })
+            return {"binance_order_id": order_id, "binance_fill_price": fill_price,
+                    "working_memory": state.working_memory, "next_node": "END",
+                    "is_complete": True, "execution_receipt": receipt_str}
+
         qty = state.risk_adjusted_params.get("adjusted_quantity", proposal.quantity)
         receipt = await self.binance_mcp.execute_trade_order(
             symbol=proposal.symbol, side=proposal.side,
@@ -300,3 +333,4 @@ class SwarmAgents:
         return {"binance_order_id": order_id, "binance_fill_price": fill_price,
                 "working_memory": state.working_memory, "next_node": "END",
                 "is_complete": True, "execution_receipt": receipt_str}
+

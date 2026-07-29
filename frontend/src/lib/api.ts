@@ -106,4 +106,7 @@ export const api = {
 
   memory: () => fetchJSON('/api/v1/memory'),
   heuristics: () => fetchJSON('/api/v1/memory/heuristics'),
+
+  whopPlans: () => fetchJSON<{ plans: Array<{ id: string; name: string; price: number; interval: string; url: string }> }>('/api/v1/whop/plans'),
+  whopMembership: (userId: string) => fetchJSON<{ status: string; tier: string | null }>(`/api/v1/whop/membership/${userId}`),
 };

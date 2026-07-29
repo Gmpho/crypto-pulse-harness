@@ -28,9 +28,6 @@ class Settings(BaseSettings):
     binance_mcp_url: str = Field(
         default="http://localhost:8002", description="Binance MCP server URL"
     )
-    coinglass_mcp_url: str = Field(
-        default="http://localhost:8003", description="CoinGlass MCP server URL"
-    )
     regime_mcp_url: str = Field(
         default="http://localhost:8004", description="Regime API MCP server URL"
     )
@@ -39,7 +36,6 @@ class Settings(BaseSettings):
     binance_api_key: str = Field(default="", description="Binance API Key")
     binance_secret_key: str = Field(default="", description="Binance Secret Key")
     coingecko_api_key: str = Field(default="", description="CoinGecko API Key")
-    coinglass_api_key: str = Field(default="", description="CoinGlass API Key")
     regime_api_key: str = Field(default="", description="Regime API Key")
 
     # LLM Provider Keys
@@ -87,6 +83,18 @@ class Settings(BaseSettings):
     vector_rag_enabled: bool = Field(default=True, description="Enable low-latency Vector RAG for chat")
     max_rag_results: int = Field(default=3, description="Top-k RAG search results")
 
+    # LangSmith Observability & Tracing
+    langchain_tracing_v2: bool = Field(default=True, description="Enable LangSmith tracing & monitoring")
+    langchain_api_key: str = Field(default="", description="LangSmith API Key")
+    langchain_project: str = Field(default="crypto-pulse-2026", description="LangSmith project name")
+    langchain_endpoint: str = Field(default="https://api.smith.langchain.com", description="LangSmith API endpoint")
+
+    # API Secret Key (shared token for write-endpoint protection)
+    api_secret_key: str = Field(default="", description="Shared API key for sensitive endpoint auth")
+
+    # Whop Integration
+    whop_webhook_secret: str = Field(default="", description="Whop webhook signing secret")
+
     model_config = ConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -95,5 +103,3 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-
-

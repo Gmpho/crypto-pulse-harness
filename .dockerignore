@@ -30,6 +30,9 @@ __pycache__/
 build/
 dist/
 
+# Hummingbot Runtime Data (configs, logs, API key YAML)
+hummingbot_files/
+
 # Telemetry & Audit Logs
 logs/
 *.log

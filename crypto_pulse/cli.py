@@ -114,12 +114,12 @@ def scan():
     async def _scan():
         from crypto_pulse.mcp.regime_server import RegimeMCPServer
         from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer
-        from crypto_pulse.mcp.coinglass_server import CoinGlassMCPServer
+        from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
         from crypto_pulse.config.settings import settings
 
         r = RegimeMCPServer(api_key=settings.regime_api_key)
         cg = CoinGeckoMCPServer(api_key=settings.coingecko_api_key)
-        cl = CoinGlassMCPServer(api_key=settings.coinglass_api_key)
+        cl = BinanceFuturesMCPServer()
 
         regime = await r.fetch_regime()
         summary = regime.get("signal_summary", {})
@@ -150,6 +150,92 @@ def scan():
             console.print(f"  {coin.upper():12s} ${p:>8,.2f}  {t:10s}  Vol: ${v:,.0f}")
 
     asyncio.run(_scan())
+
+
+@app.command()
+def arbitrage(
+    capital: float = typer.Option(50.0, "--capital", "-c", help="Capital per leg in USD"),
+    min_profit: float = typer.Option(0.3, "--min-profit", "-p", help="Minimum profit % to execute"),
+    interval: float = typer.Option(0.5, "--interval", "-i", help="Scan interval in seconds"),
+    continuous: bool = typer.Option(False, "--continuous", help="Run in continuous loop"),
+    mode: str = typer.Option("paper", "--mode", "-m", help="paper or live"),
+):
+    """Scans for triangular arbitrage opportunities on Binance Spot."""
+    from crypto_pulse.strategies.triangular_arbitrage import TriangularArbitrageScanner, DEFAULT_TRIPLETS
+    from typing import Dict
+
+    console.print(Panel.fit(
+        "[bold yellow]Triangular Arbitrage Scanner[/bold yellow]\n"
+        f"Capital: [cyan]${capital:.2f}[/cyan] | Min Profit: [green]{min_profit}%[/green] | "
+        f"Mode: [magenta]{mode.upper()}[/magenta]",
+        title="Stat Arb Engine",
+    ))
+
+    scanner = TriangularArbitrageScanner(
+        starting_capital_usd=capital,
+        min_net_profit_pct=min_profit / 100.0,
+    )
+
+    async def _fetch_prices() -> Dict[str, Dict[str, float]]:
+        import httpx
+        prices = {}
+        unique_pairs = set()
+        for t in DEFAULT_TRIPLETS:
+            unique_pairs.update(t)
+        async with httpx.AsyncClient(timeout=10) as client:
+            for pair in unique_pairs:
+                try:
+                    resp = await client.get(
+                        f"https://api.binance.com/api/v3/ticker/bookTicker?symbol={pair}"
+                    )
+                    data = resp.json()
+                    prices[pair] = {
+                        "ask": float(data.get("askPrice", 0)),
+                        "bid": float(data.get("bidPrice", 0)),
+                    }
+                except Exception as e:
+                    console.print(f"[red]Failed to fetch {pair}: {e}[/red]")
+        return prices
+
+    async def _run():
+        if continuous:
+            import asyncio as _asyncio
+            while True:
+                prices = await _fetch_prices()
+                opps = scanner.scan_all_triplets(prices)
+                if opps:
+                    for opp in opps:
+                        console.print(f"[green]OPP[/green] {opp['triplet']} yield={opp['profit_pct']}%")
+                else:
+                    console.print("[dim]No opportunities this scan.[/dim]", end="\r")
+                await _asyncio.sleep(interval)
+        else:
+            prices = await _fetch_prices()
+            opps = scanner.scan_all_triplets(prices, capital_usd=capital)
+            if not opps:
+                console.print("[dim]No arbitrage opportunities found.[/dim]")
+                return
+
+            table = Table(title="Arbitrage Opportunities", show_header=True, header_style="bold green")
+            table.add_column("Triangle", style="cyan")
+            table.add_column("Profit %", style="yellow")
+            table.add_column("Profit USD", style="green")
+            table.add_column("Leg 1 Price", style="white")
+            table.add_column("Leg 2 Price", style="white")
+            table.add_column("Leg 3 Price", style="white")
+
+            for opp in opps:
+                table.add_row(
+                    " → ".join(opp["triplet"]),
+                    f"{opp['profit_pct']}%",
+                    f"${opp['expected_yield_usd']}",
+                    f"${opp['leg1_price']}",
+                    f"${opp['leg2_price']}",
+                    f"${opp['leg3_price']}",
+                )
+            console.print(table)
+
+    asyncio.run(_run())
 
 
 @app.command()

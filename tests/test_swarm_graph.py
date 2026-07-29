@@ -7,7 +7,7 @@ from crypto_pulse.context.skill_memory import SkillMemoryManager
 from crypto_pulse.llm.router import LLMRouter
 from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer
 from crypto_pulse.mcp.binance_server import BinanceMCPServer
-from crypto_pulse.mcp.coinglass_server import CoinGlassMCPServer
+from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
 from crypto_pulse.mcp.regime_server import RegimeMCPServer
 from crypto_pulse.x402.payment_client import X402PaymentClient
 from crypto_pulse.swarm.agents import SwarmAgents
@@ -19,7 +19,7 @@ from crypto_pulse.swarm.state import BotState
 async def test_swarm_graph_execution():
     cg = CoinGeckoMCPServer()
     binance = BinanceMCPServer(mode="paper")
-    cl = CoinGlassMCPServer()
+    bf = BinanceFuturesMCPServer()
     rm = RegimeMCPServer()
     verifier = RiskVerifier(max_allocation_usd=200.0)
     skill_mem = SkillMemoryManager()
@@ -27,7 +27,7 @@ async def test_swarm_graph_execution():
     x402 = X402PaymentClient(enabled=True)
 
     agents = SwarmAgents(
-        coingecko_mcp=cg, binance_mcp=binance, coinglass_mcp=cl,
+        coingecko_mcp=cg, binance_mcp=binance, binance_futures_mcp=bf,
         regime_mcp=rm, verifier=verifier, skill_memory=skill_mem,
         llm_router=llm, x402_client=x402,
     )

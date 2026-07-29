@@ -9,7 +9,7 @@ async def test_bot_initialization_with_new_components():
     bot = CryptoPulseBot(mode="paper", symbol="BTCUSDT")
     assert bot.mode == "paper"
     assert bot.symbol == "BTCUSDT"
-    assert bot.coinglass_mcp is not None
+    assert bot.binance_futures_mcp is not None
     assert bot.regime_mcp is not None
     assert bot.llm_router is not None
     assert bot.x402_client is not None

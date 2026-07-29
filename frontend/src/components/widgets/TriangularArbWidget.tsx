@@ -1,0 +1,152 @@
+import React, { useState, useEffect } from 'react';
+import { RefreshCw, AlertTriangle } from 'lucide-react';
+
+interface TripletOpportunity {
+  is_opportunity: boolean;
+  triplet: string[];
+  starting_usd: number;
+  final_usd: number;
+  expected_yield_usd: number;
+  profit_pct: number;
+  leg1_price: number;
+  leg2_price: number;
+  leg3_price: number;
+  reason: string;
+}
+
+export const TriangularArbWidget: React.FC = () => {
+  const [capitalUsd, setCapitalUsd] = useState<number>(30.0);
+  const [opportunities, setOpportunities] = useState<TripletOpportunity[]>([]);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dataSource, setDataSource] = useState<string>('');
+
+  const fetchTriangularScan = async (budget: number) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const resp = await fetch(`/api/v1/market/triangular-scan?capital_usd=${budget}`);
+      const data = await resp.json();
+      if (!resp.ok) {
+        setError(data.detail || `Server error (${resp.status})`);
+        setOpportunities([]);
+      } else {
+        setOpportunities(data.opportunities || []);
+        setDataSource(data.data_source || '');
+        if (data.warning) {
+          setError(data.warning);
+        }
+      }
+    } catch (e: any) {
+      setError('Cannot reach API server. Make sure the backend is running.');
+      setOpportunities([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTriangularScan(capitalUsd);
+  }, []);
+
+  return (
+    <div className="glass-card rounded-2xl p-6 border border-crypto-purple/20">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className={`w-2.5 h-2.5 rounded-full ${loading ? 'bg-crypto-gold animate-pulse' : opportunities.length > 0 ? 'bg-crypto-green' : 'bg-crypto-muted'} `} />
+            <h2 className="text-xl font-bold text-crypto-text">Triangular Arbitrage Scanner</h2>
+          </div>
+          <p className="text-xs text-crypto-muted mt-1">
+            {dataSource === 'binance_live'
+              ? 'Live Binance market data — real-time arbitrage opportunities'
+              : 'Zero-transfer intra-exchange micro-budget ($30–$100) triangular loops'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <label className="text-xs text-crypto-muted font-medium">Budget (USD):</label>
+          <input
+            type="number"
+            min="30"
+            max="200"
+            step="10"
+            value={capitalUsd}
+            onChange={(e) => setCapitalUsd(Number(e.target.value))}
+            className="w-20 px-3 py-1.5 rounded-lg bg-crypto-bg border border-crypto-border/50 text-crypto-text text-sm font-mono focus:outline-none focus:border-crypto-purple"
+          />
+          <button
+            onClick={() => fetchTriangularScan(capitalUsd)}
+            disabled={loading}
+            className="px-4 py-1.5 rounded-lg bg-crypto-purple/20 border border-crypto-purple/40 text-crypto-purple text-xs font-semibold hover:bg-crypto-purple/30 transition-all duration-200"
+          >
+            {loading ? 'Scanning...' : 'Scan Market'}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-sm flex items-center gap-2 mb-4">
+          <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {!loading && !error && opportunities.length === 0 ? (
+        <div className="text-center py-8 text-crypto-muted text-sm border border-dashed border-crypto-border/40 rounded-xl">
+          No micro-arbitrage gaps detected above 0.15% fee threshold for ${capitalUsd}
+        </div>
+      ) : (
+        !error && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {opportunities.map((opp, idx) => (
+              <div
+                key={idx}
+                className="p-4 rounded-xl bg-crypto-bg/40 border border-crypto-border/40 hover:border-crypto-purple/40 transition-all"
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2 font-mono text-sm font-bold text-crypto-text">
+                    <span className="px-2 py-0.5 rounded bg-crypto-purple/20 text-crypto-purple text-xs">
+                      {opp.triplet[0].replace('USDT', '')}
+                    </span>
+                    <span>→</span>
+                    <span className="px-2 py-0.5 rounded bg-crypto-cyan/20 text-crypto-cyan text-xs">BTC</span>
+                    <span>→</span>
+                    <span className="px-2 py-0.5 rounded bg-crypto-green/20 text-crypto-green text-xs">USDT</span>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    +{opp.profit_pct}% Yield
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs mb-3 font-mono text-crypto-muted">
+                  <div>
+                    <div className="text-[10px] uppercase">Leg 1 Ask</div>
+                    <div className="text-crypto-text font-bold">${opp.leg1_price}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase">Leg 2 Bid</div>
+                    <div className="text-crypto-text font-bold">{opp.leg2_price}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase">Leg 3 Bid</div>
+                    <div className="text-crypto-text font-bold">${opp.leg3_price}</div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-crypto-border/30 text-xs">
+                  <span className="text-crypto-muted">Expected Payout:</span>
+                  <span className="font-mono font-bold text-emerald-400">${opp.final_usd} (+${opp.expected_yield_usd} net)</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      )}
+
+      {loading && (
+        <div className="flex items-center justify-center py-8">
+          <RefreshCw className="w-6 h-6 animate-spin text-crypto-purple" />
+        </div>
+      )}
+    </div>
+  );
+};

@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from crypto_pulse.api.routes import regime, market, backtest, execution, bot, memory, chat
+from crypto_pulse.api.routes import regime, market, backtest, execution, bot, memory, chat, whop
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +60,7 @@ app.include_router(execution.router, prefix="/api/v1")
 app.include_router(bot.router, prefix="/api/v1")
 app.include_router(memory.router, prefix="/api/v1")
 app.include_router(chat.router)
+app.include_router(whop.router)
 
 
 @app.get("/health", tags=["system"])

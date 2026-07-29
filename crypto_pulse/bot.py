@@ -11,7 +11,7 @@ from crypto_pulse.context.skill_memory import SkillMemoryManager
 from crypto_pulse.llm.router import LLMRouter
 from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer
 from crypto_pulse.mcp.binance_server import BinanceMCPServer
-from crypto_pulse.mcp.coinglass_server import CoinGlassMCPServer
+from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
 from crypto_pulse.mcp.regime_server import RegimeMCPServer
 from crypto_pulse.x402.payment_client import X402PaymentClient
 from crypto_pulse.swarm.state import BotState
@@ -53,7 +53,7 @@ class CryptoPulseBot:
             secret_key=settings.binance_secret_key,
             mode=self.mode,
         )
-        self.coinglass_mcp = CoinGlassMCPServer(api_key=settings.coinglass_api_key)
+        self.binance_futures_mcp = BinanceFuturesMCPServer()
         self.regime_mcp = RegimeMCPServer(api_key=settings.regime_api_key)
 
         # Layer 5: x402 Agentic Wallet
@@ -71,7 +71,7 @@ class CryptoPulseBot:
         self.swarm_agents = SwarmAgents(
             coingecko_mcp=self.coingecko_mcp,
             binance_mcp=self.binance_mcp,
-            coinglass_mcp=self.coinglass_mcp,
+            binance_futures_mcp=self.binance_futures_mcp,
             regime_mcp=self.regime_mcp,
             verifier=self.verifier,
             skill_memory=self.skill_memory,

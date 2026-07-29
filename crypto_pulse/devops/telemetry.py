@@ -20,8 +20,11 @@ class AuditLogger:
         self.enable_otel = enable_otel
         self._tracer = None
 
+        setup_langsmith_tracing()
+
         if self.enable_otel:
             self._init_otel()
+
 
     def _init_otel(self):
         """Initializes OpenTelemetry tracer provider."""
@@ -95,3 +98,24 @@ class AuditLogger:
 
     def get_recent_history(self, limit: int = 10) -> List[Dict[str, Any]]:
         return self.events[-limit:]
+
+
+def setup_langsmith_tracing():
+    """Configures LangSmith environment variables for tracing & monitoring AI agents."""
+    import os
+    from crypto_pulse.config.settings import settings
+
+    if settings.langchain_tracing_v2 or os.getenv("LANGCHAIN_TRACING_V2") == "true":
+        key = settings.langchain_api_key or os.getenv("LANGCHAIN_API_KEY", "")
+        if not key:
+            logger.info("No LangSmith API key found — tracing disabled.")
+            os.environ["LANGCHAIN_TRACING_V2"] = "false"
+            return
+        os.environ["LANGCHAIN_TRACING_V2"] = "true"
+        os.environ["LANGCHAIN_API_KEY"] = key
+        if settings.langchain_project:
+            os.environ["LANGCHAIN_PROJECT"] = settings.langchain_project
+        if settings.langchain_endpoint:
+            os.environ["LANGCHAIN_ENDPOINT"] = settings.langchain_endpoint
+        logger.info(f"LangSmith Tracing active for project '{os.environ.get('LANGCHAIN_PROJECT', 'crypto-pulse-2026')}'")
+

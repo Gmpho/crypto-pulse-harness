@@ -6,6 +6,7 @@ import { SecurityShowcase } from '../components/widgets/SecurityShowcase';
 import { EcosystemShowcase } from '../components/widgets/EcosystemShowcase';
 import { CTASection } from '../components/widgets/CTASection';
 import { PriceTicker } from '../components/widgets/PriceTicker';
+import { WhopPricingSection } from '../components/widgets/WhopPricing';
 import '../styles/global.css';
 ---
 
@@ -59,6 +60,10 @@ import '../styles/global.css';
 
   <section class="pb-24">
     <CTASection client:load />
+  </section>
+
+  <section class="pb-24">
+    <WhopPricingSection client:load />
   </section>
 </Layout>
 

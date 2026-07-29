@@ -7,7 +7,7 @@ from crypto_pulse.context.skill_memory import SkillMemoryManager
 from crypto_pulse.llm.router import LLMRouter
 from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer
 from crypto_pulse.mcp.binance_server import BinanceMCPServer
-from crypto_pulse.mcp.coinglass_server import CoinGlassMCPServer
+from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
 from crypto_pulse.mcp.regime_server import RegimeMCPServer
 from crypto_pulse.x402.payment_client import X402PaymentClient
 from crypto_pulse.swarm.agents import SwarmAgents
@@ -20,7 +20,7 @@ async def test_5node_graph_full_execution():
     """Tests one complete cycle through the 5-node pipeline."""
     cg = CoinGeckoMCPServer()
     binance = BinanceMCPServer(mode="paper")
-    cl = CoinGlassMCPServer()
+    bf = BinanceFuturesMCPServer()
     rm = RegimeMCPServer()
     verifier = RiskVerifier(max_allocation_usd=200.0)
     skill_mem = SkillMemoryManager()
@@ -28,7 +28,7 @@ async def test_5node_graph_full_execution():
     x402 = X402PaymentClient(enabled=True)
 
     agents = SwarmAgents(
-        coingecko_mcp=cg, binance_mcp=binance, coinglass_mcp=cl,
+        coingecko_mcp=cg, binance_mcp=binance, binance_futures_mcp=bf,
         regime_mcp=rm, verifier=verifier, skill_memory=skill_mem,
         llm_router=llm, x402_client=x402,
     )
@@ -44,7 +44,6 @@ async def test_5node_graph_full_execution():
 
     assert res["is_complete"] is True
     assert "working_memory" in res
-    # If bear regime, pipeline halts early at RegimeFilter; otherwise proceeds further
     if res.get("market_regime") == "bear":
         assert "BEAR_REGIME" in res.get("execution_receipt", "")
     else:
@@ -56,7 +55,7 @@ async def test_5node_graph_regime_filter_halt():
     """Verifies RegimeFilter halts appropriately."""
     cg = CoinGeckoMCPServer()
     binance = BinanceMCPServer(mode="paper")
-    cl = CoinGlassMCPServer()
+    bf = BinanceFuturesMCPServer()
     rm = RegimeMCPServer()
     verifier = RiskVerifier(max_allocation_usd=200.0)
     skill_mem = SkillMemoryManager()
@@ -64,7 +63,7 @@ async def test_5node_graph_regime_filter_halt():
     x402 = X402PaymentClient(enabled=True)
 
     agents = SwarmAgents(
-        coingecko_mcp=cg, binance_mcp=binance, coinglass_mcp=cl,
+        coingecko_mcp=cg, binance_mcp=binance, binance_futures_mcp=bf,
         regime_mcp=rm, verifier=verifier, skill_memory=skill_mem,
         llm_router=llm, x402_client=x402,
     )
@@ -82,7 +81,7 @@ async def test_5node_graph_multi_pair_results():
     """Tests that multi-pair scanning produces results."""
     cg = CoinGeckoMCPServer()
     binance = BinanceMCPServer(mode="paper")
-    cl = CoinGlassMCPServer()
+    bf = BinanceFuturesMCPServer()
     rm = RegimeMCPServer()
     verifier = RiskVerifier(max_allocation_usd=200.0)
     skill_mem = SkillMemoryManager()
@@ -90,7 +89,7 @@ async def test_5node_graph_multi_pair_results():
     x402 = X402PaymentClient(enabled=True)
 
     agents = SwarmAgents(
-        coingecko_mcp=cg, binance_mcp=binance, coinglass_mcp=cl,
+        coingecko_mcp=cg, binance_mcp=binance, binance_futures_mcp=bf,
         regime_mcp=rm, verifier=verifier, skill_memory=skill_mem,
         llm_router=llm, x402_client=x402,
     )

@@ -84,3 +84,52 @@ class RiskVerifier:
                 "value_usd": total_value_usd,
             },
         )
+
+    def verify_triangular_arbitrage_risk(
+        self,
+        triplet: list,
+        starting_capital_usd: float,
+        expected_yield_usd: float,
+        profit_pct: float,
+        available_balance_usd: float,
+        min_capital_usd: float = 30.0,
+    ) -> Tuple[bool, str, Dict[str, Any]]:
+        """Verifies a proposed triangular arbitrage loop against deterministic risk rules.
+
+        Enforces capital bounds ($30 - $100 micro budget), net yield > fees, and balance limits.
+        """
+        if starting_capital_usd < min_capital_usd:
+            return (
+                False,
+                f"REJECTED: Capital ${starting_capital_usd:.2f} below micro-budget minimum ${min_capital_usd:.2f}",
+                {},
+            )
+
+        if starting_capital_usd > available_balance_usd:
+            return (
+                False,
+                f"REJECTED: Insufficient balance. Required: ${starting_capital_usd:.2f}, Available: ${available_balance_usd:.2f}",
+                {},
+            )
+
+        if expected_yield_usd <= 0 or profit_pct <= 0:
+            return (
+                False,
+                f"REJECTED: Net arbitrage yield (${expected_yield_usd:.4f}) is non-positive after taker fees",
+                {},
+            )
+
+        # Cap max trade allocation
+        adjusted_capital = min(starting_capital_usd, self.max_allocation_usd)
+
+        return (
+            True,
+            f"APPROVED_TRIANGULAR_ARB: Cleared 3-leg risk gate for {triplet} with expected yield ${expected_yield_usd:.4f} ({profit_pct:.3f}%)",
+            {
+                "triplet": triplet,
+                "starting_capital_usd": adjusted_capital,
+                "expected_yield_usd": expected_yield_usd,
+                "profit_pct": profit_pct,
+            },
+        )
+

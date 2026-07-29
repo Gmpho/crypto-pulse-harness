@@ -11,6 +11,9 @@ services:
       context: .
       dockerfile: Dockerfile.api
     container_name: crypto-pulse-api
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
     ports:
       - "8000:8000"
     env_file: .env
@@ -47,6 +50,7 @@ services:
     container_name: crypto-pulse-frontend
     ports:
       - "80:80"
+    env_file: .env
     depends_on:
       api:
         condition: service_healthy
@@ -97,6 +101,38 @@ services:
       - backend-net
     restart: unless-stopped
 
+  # ── Hummingbot High-Frequency Micro-Arbitrage Service ──
+  hummingbot:
+    image: hummingbot/hummingbot:latest
+    container_name: crypto-pulse-hummingbot
+    tty: true
+    stdin_open: true
+    command: ["/opt/conda/envs/hummingbot/bin/python", "bin/hummingbot_quickstart.py", "--v2", "small_budget_arb.yml"]
+    env_file: .env
+    environment:
+      - CONFIG_PASSWORD=${HUMMINGBOT_PASSWORD}
+    volumes:
+      - ./hummingbot_files/hummingbot_conf:/home/hummingbot/conf
+      - ./hummingbot_files/hummingbot_logs:/home/hummingbot/logs
+      - ./hummingbot_files/hummingbot_scripts:/home/hummingbot/scripts
+
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - backend-net
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1024M
+        reservations:
+          cpus: '0.2'
+          memory: 256M
+    restart: unless-stopped
+
+
+
 networks:
   frontend-net:
     driver: bridge
@@ -108,3 +144,4 @@ networks:
 
 volumes:
   ollama_data:
+

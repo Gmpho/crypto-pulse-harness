@@ -60,3 +60,5 @@ class BotState(BaseModel):
     binance_order_id: str = Field(default="")
     binance_fill_price: float = Field(default=0.0)
     error_message: str = Field(default="")
+    triangular_opportunity: Optional[Dict[str, Any]] = Field(default=None, description="Intra-exchange triangular arbitrage scan result")
+
