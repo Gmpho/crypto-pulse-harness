@@ -1,60 +1,125 @@
 ---
 import Layout from '../components/layout/Layout.astro';
-import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
-import { ChatAssistant } from '../components/widgets/ChatAssistant';
-import { TriangularArbWidget } from '../components/widgets/TriangularArbWidget';
-import { ExchangeConnector } from '../components/widgets/ExchangeConnector';
-import { NativeArbControl } from '../components/widgets/NativeArbControl';
 import { DeveloperCLIDrawer } from '../components/widgets/DeveloperCLIDrawer';
 import { WhopSubscriptionStatus } from '../components/widgets/WhopSubscriptionStatus';
 import { PriceTicker } from '../components/widgets/PriceTicker';
 import { MarketSentiment } from '../components/widgets/MarketSentiment';
+import { SwapCard } from '../components/widgets/SwapCard';
+import { TelegramLinkCard } from '../components/widgets/TelegramLinkCard';
+import { BearShieldBanner } from '../components/widgets/BearShieldBanner';
+import { WhaleTrackerCard } from '../components/widgets/WhaleTrackerCard';
+import { CommandQueueMonitor } from '../components/widgets/CommandQueueMonitor';
+import { TradeGuardCard } from '../components/widgets/TradeGuardCard';
 import '../styles/global.css';
 ---
 
 <Layout>
-  <div class="pt-24 pb-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-    <div class="flex items-center justify-between">
+  <div class="pt-24 pb-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+    <!-- Market Shield Banner -->
+    <BearShieldBanner client:load />
+
+    <!-- Top bar -->
+    <div class="flex items-center justify-between mb-8">
       <div>
         <h1 class="text-3xl font-bold text-crypto-text">Trading Dashboard</h1>
-        <p class="text-crypto-muted mt-1">Real-time market intelligence, automated trading, and profit controls</p>
+        <p class="text-crypto-muted mt-1">Real-time market intelligence and trading overview</p>
       </div>
       <div class="flex items-center gap-3">
         <WhopSubscriptionStatus client:load />
-        <Button>Run Market Scan</Button>
+        <a href="/assistant">
+          <Button variant="secondary">
+            <span class="flex items-center gap-2">
+              <svg class="w-4 h-4 text-crypto-cyan" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+              </svg>
+              <span>AI Assistant</span>
+            </span>
+          </Button>
+        </a>
+        <a href="/arbitrage">
+          <Button>Arbitrage Engine</Button>
+        </a>
       </div>
     </div>
 
-    <!-- Live Price Ticker -->
-    <PriceTicker client:load />
+    <!-- Subframe-inspired left/right split -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Left column: market data -->
+      <div class="lg:col-span-7 space-y-6">
+        <div class="glass-card rounded-2xl p-6 border border-crypto-cyan/20 neon-border-purple">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-lg font-bold text-crypto-text">Market Overview</h2>
+              <p class="text-xs text-crypto-muted">24h watchlist and price action</p>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-crypto-muted font-mono">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Live</span>
+            </div>
+          </div>
+          <PriceTicker client:load />
+        </div>
 
-    <!-- Automated Trading Controls & Exchange Connection Grid -->
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <NativeArbControl client:load />
-      <ExchangeConnector client:load />
-    </div>
+        <TelegramLinkCard client:load />
 
-    <!-- Micro-Budget Arbitrage Scanner Widget -->
-    <div>
-      <TriangularArbWidget client:load />
-    </div>
-
-    <!-- AI Assistant & Market Regime Column -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div class="lg:col-span-2">
-        <ChatAssistant client:load />
-      </div>
-
-      <div class="space-y-6">
         <MarketSentiment client:load />
       </div>
+
+      <!-- Right column: trading controls & navigation -->
+      <div class="lg:col-span-5 space-y-6">
+        <SwapCard client:load />
+
+        <WhaleTrackerCard client:load />
+
+        <TradeGuardCard client:load />
+
+        <!-- Navigation Cards -->
+        <div class="glass-card rounded-2xl p-6 border border-crypto-border/30">
+          <h3 class="text-lg font-bold text-crypto-text mb-3">Quick Actions</h3>
+          <div class="space-y-3">
+            <a href="/arbitrage" class="flex items-center justify-between p-4 rounded-xl bg-crypto-bg/40 border border-crypto-border/30 hover:border-crypto-purple/50 hover:neon-border-purple transition-all">
+              <div>
+                <div class="text-sm font-bold text-crypto-text neon-purple">Arbitrage Engine</div>
+                <div class="text-[10px] text-crypto-muted">Exchange connector, bot control, scanner</div>
+              </div>
+              <svg class="w-5 h-5 text-crypto-purple" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+              </svg>
+            </a>
+
+            <a href="/assistant" class="flex items-center justify-between p-4 rounded-xl bg-crypto-bg/40 border border-crypto-border/30 hover:border-crypto-cyan/50 hover:neon-border-cyan transition-all">
+              <div>
+                <div class="text-sm font-bold text-crypto-text neon-cyan">AI Copilot / Assistant</div>
+                <div class="text-[10px] text-crypto-muted">Dedicated AI chat assistant & strategy helper</div>
+              </div>
+              <svg class="w-5 h-5 text-crypto-cyan" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+              </svg>
+            </a>
+
+            <a href="/strategies" class="flex items-center justify-between p-4 rounded-xl bg-crypto-bg/40 border border-crypto-border/30 hover:border-crypto-gold/50 transition-all">
+              <div>
+                <div class="text-sm font-bold text-crypto-text">Trading Strategies</div>
+                <div class="text-[10px] text-crypto-muted">Funding rate arb, cross-exchange, grid</div>
+              </div>
+              <svg class="w-5 h-5 text-crypto-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+              </svg>
+            </a>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <!-- Optional Developer Commands Collapsible Drawer -->
-    <div>
-      <DeveloperCLIDrawer client:load />
+    <!-- Bottom: Developer CLI Drawer + Command Queue -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-7">
+        <DeveloperCLIDrawer client:load />
+      </div>
+      <div class="lg:col-span-5">
+        <CommandQueueMonitor client:load />
+      </div>
     </div>
   </div>
 </Layout>

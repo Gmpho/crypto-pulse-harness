@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { Bot, Send, Sparkles, User, RefreshCw, Trash2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Bot, Send, Sparkles, User, RefreshCw, Trash2, Globe } from 'lucide-react';
 
 interface ChatMessage {
   sender: 'user' | 'assistant';
@@ -10,14 +10,80 @@ interface ChatMessage {
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
     sender: 'assistant',
-    text: 'Hello! I am your CryptoPulse AI Agent. Ask me about current market regimes, token technicals, or strategy execution.',
+    text: 'Hello! I am your CryptoPulse AI Agent. Ask me about current market regimes, token technicals, live web news, or strategy execution.',
     provider: 'groq',
   },
 ];
 
+/**
+ * Formats markdown text into clean HTML elements, removing raw symbols like '## **'
+ * while preserving emojis, bolding, headings, lists, and inline code.
+ */
+function FormattedText({ text }: { text: string }) {
+  if (!text) return null;
+
+  // Split lines
+  const lines = text.split('\n');
+
+  return (
+    <div className="space-y-1.5 text-sm leading-relaxed">
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={idx} className="h-1" />;
+
+        // Clean out combined '## **' or '### **' prefixes
+        let cleanLine = trimmed
+          .replace(/^#{1,6}\s*\*\*/, '')
+          .replace(/\*\*\s*$/, '')
+          .replace(/^#{1,6}\s*/, '');
+
+        const isHeading = trimmed.startsWith('#');
+        const isBullet = trimmed.startsWith('* ') || trimmed.startsWith('- ') || trimmed.startsWith('• ');
+
+        if (isBullet) {
+          cleanLine = cleanLine.replace(/^[*•-]\s*/, '');
+        }
+
+        // Helper to parse inline bolding **word**
+        const parts = cleanLine.split(/(\*\*.*?\*\*)/g);
+        const renderedParts = parts.map((part, pIdx) => {
+          if (part.startsWith('**') && part.endsWith('**')) {
+            return (
+              <strong key={pIdx} className="font-bold text-crypto-text">
+                {part.slice(2, -2)}
+              </strong>
+            );
+          }
+          return part;
+        });
+
+        if (isHeading) {
+          return (
+            <h4 key={idx} className="font-bold text-crypto-purple text-base mt-2 mb-1 flex items-center gap-1">
+              {renderedParts}
+            </h4>
+          );
+        }
+
+        if (isBullet) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-2">
+              <span className="text-crypto-cyan font-bold">•</span>
+              <div className="flex-1">{renderedParts}</div>
+            </div>
+          );
+        }
+
+        return <p key={idx}>{renderedParts}</p>;
+      })}
+    </div>
+  );
+}
+
 export function ChatAssistant() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [webSearchEnabled, setWebSearchEnabled] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -91,6 +157,7 @@ export function ChatAssistant() {
           message: userText,
           history: historyPayload,
           symbol: 'BTCUSDT',
+          enable_web_search: webSearchEnabled,
         }),
       });
 
@@ -116,18 +183,35 @@ export function ChatAssistant() {
   };
 
   return (
-    <div className="glass-card rounded-2xl p-6 flex flex-col h-[480px]">
-      <div className="flex items-center justify-between pb-4 border-b border-crypto-border/40 mb-4">
+    <div className="glass-card rounded-2xl p-6 flex flex-col h-[520px]">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between pb-4 border-b border-crypto-border/40 mb-4 gap-2">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-crypto-purple/20 border border-crypto-purple/30 flex items-center justify-center text-crypto-purple">
             <Bot className="w-5 h-5" />
           </div>
           <div>
             <h3 className="text-base font-semibold text-crypto-text">CryptoPulse AI Assistant</h3>
-            <p className="text-xs text-crypto-muted">Multi-Model Agent &amp; Market Intelligence</p>
+            <p className="text-xs text-crypto-muted">Multi-Model Agent &amp; Live Market Intelligence</p>
           </div>
         </div>
+
         <div className="flex items-center gap-2">
+          {/* Live Web Search Toggle Switch */}
+          <button
+            type="button"
+            onClick={() => setWebSearchEnabled(!webSearchEnabled)}
+            title={webSearchEnabled ? 'Live Web Search Enabled' : 'Live Web Search Disabled'}
+            className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium flex items-center gap-1.5 border transition-all duration-200 ${
+              webSearchEnabled
+                ? 'bg-crypto-cyan/20 border-crypto-cyan/40 text-crypto-cyan shadow-sm shadow-crypto-cyan/20'
+                : 'bg-slate-900/60 border-crypto-border/40 text-crypto-muted hover:text-crypto-text'
+            }`}
+          >
+            <Globe className={`w-3.5 h-3.5 ${webSearchEnabled ? 'animate-pulse text-crypto-cyan' : ''}`} />
+            <span>Web Search {webSearchEnabled ? 'ON' : 'OFF'}</span>
+          </button>
+
           <button
             type="button"
             onClick={handleClearHistory}
@@ -136,6 +220,7 @@ export function ChatAssistant() {
           >
             <Trash2 className="w-4 h-4" />
           </button>
+
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono bg-crypto-green/10 text-crypto-green border border-crypto-green/20">
             <Sparkles className="w-3.5 h-3.5" />
             <span>Active</span>
@@ -143,6 +228,7 @@ export function ChatAssistant() {
         </div>
       </div>
 
+      {/* Chat Messages Window */}
       <div ref={chatContainerRef} className="flex-1 overflow-y-auto space-y-3 pr-2 scroll-smooth">
         {messages.map((m, idx) => (
           <div
@@ -155,16 +241,17 @@ export function ChatAssistant() {
               </div>
             )}
             <div
-              className={`max-w-[80%] rounded-xl p-3.5 text-sm leading-relaxed ${
+              className={`max-w-[85%] rounded-xl p-3.5 text-sm leading-relaxed ${
                 m.sender === 'user'
                   ? 'bg-crypto-purple text-white rounded-tr-none shadow-md shadow-crypto-purple/20'
                   : 'glass-card border border-crypto-border/40 text-crypto-text rounded-tl-none'
               }`}
             >
-              {m.text}
+              {m.sender === 'assistant' ? <FormattedText text={m.text} /> : m.text}
               {m.provider && (
-                <div className="text-[10px] opacity-60 font-mono mt-1.5 pt-1 border-t border-white/10">
-                  Model Provider: {m.provider.toUpperCase()}
+                <div className="text-[10px] opacity-60 font-mono mt-2 pt-1 border-t border-white/10 flex items-center justify-between">
+                  <span>Model: {m.provider.toUpperCase()}</span>
+                  {webSearchEnabled && <span className="text-crypto-cyan">Web RAG</span>}
                 </div>
               )}
             </div>
@@ -178,17 +265,18 @@ export function ChatAssistant() {
         {loading && (
           <div className="flex items-center gap-2 text-crypto-muted text-xs font-mono p-2">
             <RefreshCw className="w-3.5 h-3.5 animate-spin text-crypto-purple" />
-            <span>AI Agent is analyzing market signals…</span>
+            <span>AI Agent is analyzing live market signals &amp; web search…</span>
           </div>
         )}
       </div>
 
+      {/* Input Form */}
       <form onSubmit={handleSend} className="pt-4 border-t border-crypto-border/40 flex items-center gap-2 mt-2">
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask AI assistant about BTC, ETH, regime or signals…"
+          placeholder="Ask AI assistant about BTC, ETH, regime or live news…"
           className="flex-1 px-4 py-2.5 rounded-xl bg-slate-900/60 border border-crypto-border/50 text-crypto-text text-sm placeholder:text-crypto-muted/60 focus:outline-none focus:border-crypto-purple transition-all"
         />
         <button

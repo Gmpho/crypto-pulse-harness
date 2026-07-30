@@ -92,6 +92,11 @@ class Settings(BaseSettings):
     # API Secret Key (shared token for write-endpoint protection)
     api_secret_key: str = Field(default="", description="Shared API key for sensitive endpoint auth")
 
+    # MQTT / Hummingbot Remote Control
+    mqtt_broker: str = Field(default="mosquitto", description="MQTT broker hostname")
+    mqtt_port: int = Field(default=1883, description="MQTT broker port")
+    mqtt_namespace: str = Field(default="hbot", description="MQTT topic namespace")
+
     # Whop Integration
     whop_webhook_secret: str = Field(default="", description="Whop webhook signing secret")
 

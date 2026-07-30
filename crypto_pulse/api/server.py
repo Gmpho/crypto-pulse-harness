@@ -3,7 +3,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from crypto_pulse.api.routes import regime, market, backtest, execution, bot, memory, chat, whop
+from crypto_pulse.api.routes import regime, market, backtest, execution, bot, memory, chat, whop, telegram, system
+from crypto_pulse.mqtt import get_mqtt_client
 
 logger = logging.getLogger(__name__)
 
@@ -11,7 +12,10 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Crypto Pulse API server starting…")
+    mqtt = get_mqtt_client()
+    mqtt.connect()
     yield
+    mqtt.disconnect()
     logger.info("Crypto Pulse API server shutting down.")
 
 
@@ -59,8 +63,11 @@ app.include_router(backtest.router, prefix="/api/v1")
 app.include_router(execution.router, prefix="/api/v1")
 app.include_router(bot.router, prefix="/api/v1")
 app.include_router(memory.router, prefix="/api/v1")
+app.include_router(telegram.router, prefix="/api/v1")
+app.include_router(system.router, prefix="/api/v1")
 app.include_router(chat.router)
 app.include_router(whop.router)
+
 
 
 @app.get("/health", tags=["system"])

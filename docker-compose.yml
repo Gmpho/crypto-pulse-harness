@@ -22,6 +22,9 @@ services:
     volumes:
       - ./logs:/app/logs
       - ./SKILL.md:/app/SKILL.md
+      - ./scripts:/app/scripts
+      - ./hummingbot_files/hummingbot_conf/connectors:/app/hummingbot_files/hummingbot_conf/connectors
+      - ./hummingbot_files/hummingbot_scripts:/app/hummingbot_files/hummingbot_scripts
     networks:
       - frontend-net
       - backend-net
@@ -101,13 +104,63 @@ services:
       - backend-net
     restart: unless-stopped
 
+  # ── Redis 8.x Event Stream & Queue Backend ──
+  # WARNING: Only accessible via the internal backend-net bridge.
+  # Port 6379 is NOT exposed to the host to prevent crypto-miner botnet
+  # exploitation (P2Pod, Muhstik, etc. scan for open Redis).
+  redis:
+    image: redis:alpine
+    container_name: crypto-pulse-redis
+    command:
+      - redis-server
+      - /usr/local/etc/redis/redis.conf
+      - --requirepass
+      - ${REDIS_PASSWORD}
+    env_file: .env
+    volumes:
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf
+      - redis_data:/data
+    networks:
+      - backend-net
+    restart: unless-stopped
+
+  # ── Redis Insight GUI ──
+  redis-insight:
+    image: redis/redisinsight:latest
+    container_name: crypto-pulse-redis-insight
+    ports:
+      - "5540:5540"
+    environment:
+      - REDIS_URL=redis://default:${REDIS_PASSWORD}@redis:6379
+    env_file: .env
+    volumes:
+      - redis_insight_data:/redisinsight
+    depends_on:
+      redis:
+        condition: service_started
+    networks:
+      - backend-net
+    restart: unless-stopped
+
+  # ── MQTT Broker for Hummingbot Remote Control ──
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: crypto-pulse-mosquitto
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf
+    networks:
+      - backend-net
+    restart: unless-stopped
+
   # ── Hummingbot High-Frequency Micro-Arbitrage Service ──
   hummingbot:
     image: hummingbot/hummingbot:latest
     container_name: crypto-pulse-hummingbot
     tty: true
     stdin_open: true
-    command: ["/opt/conda/envs/hummingbot/bin/python", "bin/hummingbot_quickstart.py", "--v2", "small_budget_arb.yml"]
+    command: ["/opt/conda/envs/hummingbot/bin/python", "bin/hummingbot_quickstart.py", "--v2", "clob_market_making.yml", "--headless", "true"]
     env_file: .env
     environment:
       - CONFIG_PASSWORD=${HUMMINGBOT_PASSWORD}
@@ -119,6 +172,8 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      mosquitto:
+        condition: service_started
     networks:
       - backend-net
     deploy:
@@ -144,4 +199,6 @@ networks:
 
 volumes:
   ollama_data:
+  redis_data:
+  redis_insight_data:
 

@@ -1,4 +1,4 @@
-import { CreditCard, Rocket, Zap, Users, Infinity, Shield } from 'lucide-react';
+import { CreditCard, Rocket, Zap, Infinity, Shield } from 'lucide-react';
 
 const plans = [
   {

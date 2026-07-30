@@ -104,3 +104,35 @@
   outline: none;
   box-shadow: 0 0 0 2px rgba(139, 92, 246, 0.2);
 }
+
+.neon-green {
+  color: #22C55E;
+  text-shadow: 0 0 7px rgba(34, 197, 94, 0.4), 0 0 20px rgba(34, 197, 94, 0.15);
+}
+
+.neon-red {
+  color: #EF4444;
+  text-shadow: 0 0 7px rgba(239, 68, 68, 0.4), 0 0 20px rgba(239, 68, 68, 0.15);
+}
+
+.neon-gold {
+  color: #F59E0B;
+  text-shadow: 0 0 7px rgba(245, 158, 11, 0.4), 0 0 20px rgba(245, 158, 11, 0.15);
+}
+
+.neon-purple {
+  color: #8B5CF6;
+  text-shadow: 0 0 7px rgba(139, 92, 246, 0.4), 0 0 20px rgba(139, 92, 246, 0.15);
+}
+
+.neon-border-green {
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.2), inset 0 0 6px rgba(34, 197, 94, 0.05);
+}
+
+.neon-border-red {
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.2), inset 0 0 6px rgba(239, 68, 68, 0.05);
+}
+
+.neon-border-purple {
+  box-shadow: 0 0 6px rgba(139, 92, 246, 0.2), inset 0 0 6px rgba(139, 92, 246, 0.05);
+}

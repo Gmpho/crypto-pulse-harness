@@ -1,5 +1,6 @@
 """Market data endpoints — prices, open interest, funding rates."""
 
+import asyncio
 import logging
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Depends
@@ -7,6 +8,7 @@ from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer
 from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
 from crypto_pulse.config.settings import settings
 from crypto_pulse.api.middleware.auth import require_api_key
+from crypto_pulse.mqtt import get_mqtt_client
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["market"])
@@ -216,6 +218,7 @@ async def connect_exchange_gui(creds: ExchangeCredentialsInput):
         target_path = os.path.join(conf_dir, f"{exch}_api_keys.yml")
 
         config_payload = {
+            "connector": exch,
             f"{exch}_api_key": creds.api_key,
             f"{exch}_api_secret": creds.secret_key,
         }
@@ -247,18 +250,214 @@ async def connect_exchange_gui(creds: ExchangeCredentialsInput):
         raise HTTPException(status_code=500, detail=f"Failed to write credentials: {str(e)}")
 
 
-@router.post("/market/arbitrage/control", dependencies=[Depends(require_api_key)])
+@router.get("/market/arbitrage/connectors")
+async def get_connected_exchanges():
+    """List all currently mounted exchange API key files."""
+    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
+    if not os.path.exists(conf_dir):
+        return {"status": "SUCCESS", "connected_exchanges": [], "count": 0}
+
+    connected = []
+    try:
+        for f in os.listdir(conf_dir):
+            if f.endswith("_api_keys.yml"):
+                exch_name = f.replace("_api_keys.yml", "")
+                connected.append(exch_name)
+        return {"status": "SUCCESS", "connected_exchanges": sorted(connected), "count": len(connected)}
+    except Exception as e:
+        logger.error(f"Failed to list connector files: {e}")
+        return {"status": "ERROR", "connected_exchanges": [], "count": 0, "error": str(e)}
+
+
+@router.get("/market/exchange-prices")
+async def get_exchange_prices(symbol: str = Query(default="BTCUSDT", description="Trading pair e.g. BTCUSDT")):
+    """Fetch ticker prices from major exchanges for comparison."""
+    results: list[dict] = []
+
+    # Binance spot ticker
+    try:
+        async with httpx.AsyncClient() as c:
+            r = await c.get(f"https://api.binance.com/api/v3/ticker/bookTicker?symbol={symbol.upper()}")
+            if r.status_code == 200:
+                d = r.json()
+                results.append({
+                    "exchange": "Binance",
+                    "symbol": symbol.upper(),
+                    "bid": float(d["bidPrice"]),
+                    "ask": float(d["askPrice"]),
+                    "spread_pct": round((float(d["askPrice"]) - float(d["bidPrice"])) / float(d["bidPrice"]) * 100, 4),
+                    "volume_24h": 0,
+                })
+    except Exception as e:
+        logger.warning(f"Binance spot ticker failed: {e}")
+
+    # Binance 24hr ticker for volume
+    try:
+        async with httpx.AsyncClient() as c:
+            r = await c.get(f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol.upper()}")
+            if r.status_code == 200:
+                d = r.json()
+                for item in results:
+                    if item["exchange"] == "Binance":
+                        item["volume_24h"] = float(d.get("quoteVolume", 0))
+    except Exception as e:
+        logger.warning(f"Binance 24hr ticker failed: {e}")
+
+    # Bybit spot ticker
+    try:
+        async with httpx.AsyncClient() as c:
+            r = await c.get(f"https://api.bybit.com/v5/market/tickers?category=spot&symbol={symbol.upper()}")
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("retCode") == 0 and data["result"]["list"]:
+                    t = data["result"]["list"][0]
+                    results.append({
+                        "exchange": "Bybit",
+                        "symbol": symbol.upper(),
+                        "bid": float(t["bid1Price"]),
+                        "ask": float(t["ask1Price"]),
+                        "spread_pct": round((float(t["ask1Price"]) - float(t["bid1Price"])) / float(t["bid1Price"]) * 100, 4),
+                        "volume_24h": float(t.get("turnover24h", 0)),
+                    })
+    except Exception as e:
+        logger.warning(f"Bybit ticker failed: {e}")
+
+    # OKX spot ticker
+    try:
+        async with httpx.AsyncClient() as c:
+            r = await c.get(f"https://www.okx.com/api/v5/market/ticker?instId={symbol.upper()}")
+            if r.status_code == 200:
+                data = r.json()
+                if data.get("code") == "0" and data["data"]:
+                    t = data["data"][0]
+                    results.append({
+                        "exchange": "OKX",
+                        "symbol": symbol.upper(),
+                        "bid": float(t["bidPx"]),
+                        "ask": float(t["askPx"]),
+                        "spread_pct": round((float(t["askPx"]) - float(t["bidPx"])) / float(t["bidPx"]) * 100, 4),
+                        "volume_24h": float(t.get("volCcy24h", 0)),
+                    })
+    except Exception as e:
+        logger.warning(f"OKX ticker failed: {e}")
+
+    return {"prices": results, "count": len(results)}
+
+
+@router.post("/market/arbitrage/control")
 async def control_arbitrage_bot(body: BotControlInput):
-    """1-Click GUI toggle endpoint to start/stop the Hummingbot engine."""
+    """Start/stop the Hummingbot engine via MQTT."""
     if body.action not in ["start", "stop"]:
         raise HTTPException(status_code=400, detail="Action must be 'start' or 'stop'")
 
-    logger.info(f"GUI Arbitrage Control triggered: {body.action} for strategy {body.strategy_name}")
+    mqtt = get_mqtt_client()
+    ok = mqtt.publish_command(body.action, body.strategy_name)
+
+    if not ok:
+        logger.warning(f"MQTT publish returned False — broker may be unavailable")
+
+    logger.info(f"Arbitrage control: {body.action} for {body.strategy_name} (mqtt_ok={ok})")
     return {
-        "status": "SUCCESS",
+        "status": "SUCCESS" if ok else "DEGRADED",
         "action": body.action,
         "strategy": body.strategy_name,
-        "message": f"Arbitrage engine {body.action}ed successfully.",
+        "mqtt_published": ok,
+        "message": f"Arbitrage engine {body.action} command published.",
+    }
+
+
+class StrategySwitchInput(BaseModel):
+    strategy_name: str
+
+
+V2_STRATEGIES = {
+    "CLOBMarketMaking": {
+        "exchange": "binance_paper_trade",
+        "trading_pair": "ETH-USDT",
+        "bid_spread_pct": 0.005,
+        "ask_spread_pct": 0.005,
+        "order_amount": 0.01,
+        "levels": 3,
+    },
+    "TWAPExecution": {
+        "exchange": "binance_paper_trade",
+        "trading_pair": "ETH-USDT",
+        "side": "sell",
+        "total_amount": 0.1,
+        "execution_interval": 10,
+        "num_slices": 10,
+        "order_fee": 0.001,
+    },
+    "DataDrivenDMan": {
+        "exchange": "binance_paper_trade",
+        "trading_pair": "ETH-USDT",
+        "bid_spread_pct": 0.005,
+        "ask_spread_pct": 0.005,
+        "order_amount": 0.01,
+        "order_book_depth": 10,
+        "reference_price_type": "mid_price",
+    },
+    "XAMM": {
+        "exchange": "binance_paper_trade",
+        "trading_pair": "ETH-USDT",
+        "bid_spread_pct": 0.005,
+        "ask_spread_pct": 0.005,
+        "order_amount": 0.01,
+    },
+    "AroonStrategy": {
+        "exchange": "binance_paper_trade",
+        "trading_pair": "ETH-USDT",
+        "order_amount": 0.01,
+        "aroon_period": 25,
+        "aroon_threshold": 70,
+    },
+    "CandleSignal": {
+        "exchange": "binance_paper_trade",
+        "trading_pair": "ETH-USDT",
+        "order_amount": 0.01,
+        "lookback_periods": 10,
+    },
+}
+
+V1_STRATEGIES = ["SmallBudgetTriangularArb", "FundingRateArb", "CrossExchangeArb", "GridTrader"]
+
+SCRIPT_CONF_DIR = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "scripts")
+SCRIPTS_DIR = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_scripts")
+
+
+@router.post("/market/arbitrage/strategy")
+async def switch_strategy(body: StrategySwitchInput):
+    """Switch the active Hummingbot V2 strategy and restart via MQTT."""
+    all_valid = V1_STRATEGIES + list(V2_STRATEGIES.keys())
+    if body.strategy_name not in all_valid:
+        raise HTTPException(status_code=400, detail=f"Invalid strategy. Choose from: {', '.join(all_valid)}")
+
+    os.makedirs(SCRIPTS_DIR, exist_ok=True)
+    os.makedirs(SCRIPT_CONF_DIR, exist_ok=True)
+
+    active_cfg_path = os.path.join(SCRIPTS_DIR, "active_strategy.yml")
+    with open(active_cfg_path, "w") as f:
+        yaml.dump({"script_file_name": f"{body.strategy_name}.py"}, f, default_flow_style=False)
+
+    if body.strategy_name in V2_STRATEGIES:
+        cfg_path = os.path.join(SCRIPT_CONF_DIR, f"{body.strategy_name.lower()}.yml")
+        with open(cfg_path, "w") as f:
+            yaml.dump({
+                "script_file_name": f"{body.strategy_name}.py",
+                **V2_STRATEGIES[body.strategy_name],
+            }, f, default_flow_style=False)
+
+    # Stop current strategy, then start new one
+    mqtt = get_mqtt_client()
+    mqtt.publish_command("stop", body.strategy_name)
+    await asyncio.sleep(1)
+    mqtt.publish_command("start", body.strategy_name)
+
+    logger.info(f"Switched active strategy to {body.strategy_name}")
+    return {
+        "status": "SUCCESS",
+        "strategy": body.strategy_name,
+        "message": f"Switched to {body.strategy_name}. Restarting...",
     }
 
 
@@ -352,8 +551,35 @@ async def get_arbitrage_status():
         except Exception as e:
             logger.warning(f"Could not fetch live balances for {exch}: {e}")
 
+    active_strategy = None
+    active_cfg_path = os.path.join(SCRIPTS_DIR, "active_strategy.yml")
+    try:
+        with open(active_cfg_path) as f:
+            active_data = yaml.safe_load(f) or {}
+        script_file = active_data.get("script_file_name", "")
+        if script_file:
+            active_strategy = script_file.replace(".py", "")
+    except Exception:
+        pass
+
+    # Check if hummingbot is running
+    running = False
+    try:
+        import subprocess
+        result = subprocess.run(
+            ["docker", "ps", "--filter", "name=crypto-pulse-hummingbot", "--format", "{{.Status}}"],
+            capture_output=True,
+            text=True,
+            timeout=3
+        )
+        running = "Up" in result.stdout
+    except Exception:
+        pass
+
     return {
         "status": status,
+        "running": running,
+        "active_strategy": active_strategy,
         "active_exchange": active_exchange,
         "connected_exchanges": connected_exchanges,
         "vault_has_keys": vault_has_keys,

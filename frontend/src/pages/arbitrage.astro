@@ -1,0 +1,35 @@
+---
+import Layout from '../components/layout/Layout.astro';
+import { TriangularArbWidget } from '../components/widgets/TriangularArbWidget';
+import { ExchangeConnector } from '../components/widgets/ExchangeConnector';
+import { NativeArbControl } from '../components/widgets/NativeArbControl';
+import { ExchangeComparison } from '../components/widgets/ExchangeComparison';
+import '../styles/global.css';
+---
+
+<Layout>
+  <div class="pt-24 pb-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+    <div>
+      <h1 class="text-3xl font-bold text-crypto-text">Arbitrage Engine</h1>
+      <p class="text-crypto-muted mt-1">Connect exchanges, compare prices, start the scanner, and monitor live opportunities</p>
+    </div>
+
+    <!-- Top row: exchange setup + control -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2">
+        <NativeArbControl client:load />
+      </div>
+      <div>
+        <ExchangeConnector client:load />
+      </div>
+    </div>
+
+    <!-- Exchange comparison table -->
+    <ExchangeComparison client:load />
+
+    <!-- Triangular arb scanner -->
+    <div>
+      <TriangularArbWidget client:load />
+    </div>
+  </div>
+</Layout>

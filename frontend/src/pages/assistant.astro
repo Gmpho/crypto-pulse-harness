@@ -1,0 +1,32 @@
+---
+import Layout from '../components/layout/Layout.astro';
+import { Button } from '../components/ui/Button';
+import { ChatAssistant } from '../components/widgets/ChatAssistant';
+import { WhopSubscriptionStatus } from '../components/widgets/WhopSubscriptionStatus';
+import '../styles/global.css';
+---
+
+<Layout>
+  <div class="pt-24 pb-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+    <!-- Header -->
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-3xl font-bold text-crypto-text flex items-center gap-2">
+          <span>AI Trading Assistant</span>
+        </h1>
+        <p class="text-crypto-muted mt-1">Chat with your sovereign market intelligence copilot</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <WhopSubscriptionStatus client:load />
+        <a href="/dashboard">
+          <Button variant="secondary">Back to Dashboard</Button>
+        </a>
+      </div>
+    </div>
+
+    <!-- AI Copilot Interface (Full Width Dedicated Container) -->
+    <div class="w-full">
+      <ChatAssistant client:load />
+    </div>
+  </div>
+</Layout>

@@ -1,0 +1,37 @@
+---
+import Layout from '../components/layout/Layout.astro';
+import { FundingRateArbWidget, CrossExchangeArbWidget, GridTraderWidget } from '../components/widgets/StrategyWidgets';
+import { AdvancedStrategyGrid } from '../components/widgets/AdvancedStrategyGrid';
+import '../styles/global.css';
+---
+
+<Layout>
+  <div class="pt-24 pb-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+    <div>
+      <h1 class="text-3xl font-bold text-crypto-text">Trading Strategies</h1>
+      <p class="text-crypto-muted mt-1">Deploy additional Hummingbot strategies — funding rate arbitrage, grid trading, and cross-exchange execution</p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <FundingRateArbWidget client:load />
+      <CrossExchangeArbWidget client:load />
+      <GridTraderWidget client:load />
+    </div>
+
+    <div class="glass-card rounded-2xl p-6 border border-crypto-purple/20">
+      <div class="flex items-center gap-2 mb-3">
+        <span class="w-1.5 h-1.5 rounded-full bg-crypto-purple animate-pulse" />
+        <h3 class="text-lg font-bold text-crypto-text">Strategy Switcher</h3>
+      </div>
+      <p class="text-xs text-crypto-muted">
+        Select and control any strategy from the <a href="/arbitrage" class="text-crypto-purple underline">Arbitrage Engine</a> page.
+        Use the dropdown in "Automated Trading Controls" to switch between strategies in real time.
+        Start/Stop buttons send MQTT commands directly to the Hummingbot engine.
+      </p>
+    </div>
+
+    <div class="border-t border-crypto-border/20 pt-8">
+      <AdvancedStrategyGrid client:load />
+    </div>
+  </div>
+</Layout>

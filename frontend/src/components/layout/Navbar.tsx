@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X, LayoutDashboard, Shield, Cpu, Sparkles, Home, ChevronRight } from 'lucide-react';
+import { Menu, X, LayoutDashboard, Shield, Cpu, Sparkles, Home, ChevronRight, ArrowLeftRight, Layers, Bot } from 'lucide-react';
 
 export function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
@@ -34,13 +34,25 @@ export function Navbar() {
             <Cpu className="w-4 h-4 text-crypto-cyan" />
             <span>Architecture</span>
           </a>
-          <a href="/#security" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
-            <Shield className="w-4 h-4 text-crypto-green" />
-            <span>Security Invariants</span>
-          </a>
           <a href="/dashboard" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
             <LayoutDashboard className="w-4 h-4 text-crypto-gold" />
-            <span>Bot Dashboard</span>
+            <span>Dashboard</span>
+          </a>
+          <a href="/arbitrage" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
+            <ArrowLeftRight className="w-4 h-4 text-crypto-cyan" />
+            <span>Arbitrage</span>
+          </a>
+          <a href="/assistant" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
+            <Bot className="w-4 h-4 text-crypto-purple" />
+            <span>AI Assistant</span>
+          </a>
+          <a href="/strategies" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
+            <Layers className="w-4 h-4 text-emerald-400" />
+            <span>Strategies</span>
+          </a>
+          <a href="/#security" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
+            <Shield className="w-4 h-4 text-crypto-green" />
+            <span>Security</span>
           </a>
         </div>
 
@@ -81,13 +93,49 @@ export function Navbar() {
           </a>
 
           <a
-            href="/#features"
+            href="/dashboard"
             onClick={() => setIsOpen(false)}
             className="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-slate-900/80 text-crypto-text text-sm font-medium transition-colors"
           >
             <div className="flex items-center gap-3">
-              <Cpu className="w-5 h-5 text-crypto-cyan" />
-              <span>Architecture</span>
+              <LayoutDashboard className="w-5 h-5 text-crypto-gold" />
+              <span>Dashboard</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-crypto-muted" />
+          </a>
+
+          <a
+            href="/arbitrage"
+            onClick={() => setIsOpen(false)}
+            className="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-slate-900/80 text-crypto-text text-sm font-medium transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <ArrowLeftRight className="w-5 h-5 text-crypto-cyan" />
+              <span>Arbitrage Engine</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-crypto-muted" />
+          </a>
+
+          <a
+            href="/strategies"
+            onClick={() => setIsOpen(false)}
+            className="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-slate-900/80 text-crypto-text text-sm font-medium transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <Layers className="w-5 h-5 text-emerald-400" />
+              <span>Trading Strategies</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-crypto-muted" />
+          </a>
+
+          <a
+            href="/assistant"
+            onClick={() => setIsOpen(false)}
+            className="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-slate-900/80 text-crypto-text text-sm font-medium transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <Bot className="w-5 h-5 text-crypto-purple" />
+              <span>AI Assistant</span>
             </div>
             <ChevronRight className="w-4 h-4 text-crypto-muted" />
           </a>
@@ -100,18 +148,6 @@ export function Navbar() {
             <div className="flex items-center gap-3">
               <Shield className="w-5 h-5 text-crypto-green" />
               <span>Security Invariants</span>
-            </div>
-            <ChevronRight className="w-4 h-4 text-crypto-muted" />
-          </a>
-
-          <a
-            href="/dashboard"
-            onClick={() => setIsOpen(false)}
-            className="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-slate-900/80 text-crypto-text text-sm font-medium transition-colors"
-          >
-            <div className="flex items-center gap-3">
-              <LayoutDashboard className="w-5 h-5 text-crypto-gold" />
-              <span>Bot Dashboard</span>
             </div>
             <ChevronRight className="w-4 h-4 text-crypto-muted" />
           </a>
