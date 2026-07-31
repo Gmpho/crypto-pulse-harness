@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X, LayoutDashboard, Shield, Cpu, Sparkles, Home, ChevronRight, ArrowLeftRight, Layers, Bot } from 'lucide-react';
+import { Menu, X, LayoutDashboard, Shield, Cpu, Sparkles, Home, ChevronRight, ArrowLeftRight, Layers, Bot, BarChart3 } from 'lucide-react';
 
 export function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
@@ -49,6 +49,10 @@ export function Navbar() {
           <a href="/strategies" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
             <Layers className="w-4 h-4 text-emerald-400" />
             <span>Strategies</span>
+          </a>
+          <a href="/charts" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
+            <BarChart3 className="w-4 h-4 text-crypto-cyan" />
+            <span>Charts</span>
           </a>
           <a href="/#security" className="text-sm font-medium text-crypto-muted hover:text-crypto-text transition-colors flex items-center gap-1.5">
             <Shield className="w-4 h-4 text-crypto-green" />
@@ -136,6 +140,18 @@ export function Navbar() {
             <div className="flex items-center gap-3">
               <Bot className="w-5 h-5 text-crypto-purple" />
               <span>AI Assistant</span>
+            </div>
+            <ChevronRight className="w-4 h-4 text-crypto-muted" />
+          </a>
+
+          <a
+            href="/charts"
+            onClick={() => setIsOpen(false)}
+            className="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-slate-900/80 text-crypto-text text-sm font-medium transition-colors"
+          >
+            <div className="flex items-center gap-3">
+              <BarChart3 className="w-5 h-5 text-crypto-cyan" />
+              <span>Charts</span>
             </div>
             <ChevronRight className="w-4 h-4 text-crypto-muted" />
           </a>

@@ -11,6 +11,43 @@ async function fetchJSON<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
+export type WatchlistCoin = {
+  id: string;
+  symbol: string;
+  name: string;
+};
+
+export const WATCHLIST: WatchlistCoin[] = [
+  { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' },
+  { id: 'ethereum', symbol: 'ETH', name: 'Ethereum' },
+  { id: 'solana', symbol: 'SOL', name: 'Solana' },
+  { id: 'ripple', symbol: 'XRP', name: 'Ripple' },
+  { id: 'cardano', symbol: 'ADA', name: 'Cardano' },
+  { id: 'dogecoin', symbol: 'DOGE', name: 'Dogecoin' },
+  { id: 'avalanche-2', symbol: 'AVAX', name: 'Avalanche' },
+  { id: 'polkadot', symbol: 'DOT', name: 'Polkadot' },
+  { id: 'chainlink', symbol: 'LINK', name: 'Chainlink' },
+  { id: 'polygon-ecosystem-token', symbol: 'POL', name: 'Polygon' },
+];
+
+export const WATCHLIST_IDS = WATCHLIST.map((c) => c.id).join(',');
+
+export type SignalBadge = {
+  type: string;
+  label: string;
+  level: 'bull' | 'bear' | 'neutral' | 'warning';
+};
+
+export type CoinSignal = {
+  coin_id: string;
+  symbol: string;
+  badges: SignalBadge[];
+  volatility_pct: number;
+  momentum: number;
+  score: number;
+  funding?: { avg_rate?: number; bias?: string };
+};
+
 export type CoinSnapshot = {
   status: string;
   coin_id: string;
@@ -19,7 +56,10 @@ export type CoinSnapshot = {
   '24h_volume': number;
   '24h_change_pct': number;
   trend: string;
+  sparkline?: number[];
 };
+
+export type MarketSignals = Record<string, CoinSignal>;
 
 export type RegimeData = {
   status: string;
@@ -54,6 +94,9 @@ export type ExecutionEvent = {
   details: string;
 };
 
+export type EquityPoint = { timestamp: string; value: number };
+export type DrawdownPoint = { timestamp: string; drawdown_pct: number };
+
 export type BacktestResult = {
   strategy_name: string;
   initial_capital_usd: number;
@@ -63,6 +106,30 @@ export type BacktestResult = {
   max_drawdown_pct: number;
   total_trades: number;
   win_rate_pct: number;
+  equity_curve?: EquityPoint[];
+  drawdown_curve?: DrawdownPoint[];
+};
+
+export type MarketHistoryResponse = {
+  status: string;
+  coin_id: string;
+  days: number;
+  prices: [number, number][];
+};
+
+export type PortfolioPosition = {
+  symbol: string;
+  amount: number;
+  price_usd: number;
+  value_usd: number;
+  pct: number;
+};
+
+export type PortfolioResponse = {
+  status: string;
+  total_value_usd: number;
+  asset_count: number;
+  positions: PortfolioPosition[];
 };
 
 export type ShieldStatus = {
@@ -113,22 +180,65 @@ export type TradeGuardData = {
   max_portfolio_drawdown: number;
 };
 
+export type ChartScanResponse = {
+  reply: string;
+  provider: string;
+  model_used: string;
+  latency_ms: number;
+  web_sources?: string[] | null;
+};
+
+export type ChartScanRequest = {
+  text?: string;
+  image_base64?: string;
+  image_mime?: string;
+  coin?: string;
+  days?: number;
+};
+
 export const api = {
   health: () => fetchJSON<{ status: string }>('/health'),
 
   regime: () => fetchJSON<RegimeData>('/api/v1/regime'),
   crowdPositioning: () => fetchJSON('/api/v1/regime/crowd-positioning'),
 
-  prices: (coins = 'bitcoin,ethereum,solana') =>
+  prices: (coins = WATCHLIST_IDS) =>
     fetchJSON<{ coins: Record<string, CoinSnapshot>; count: number }>(`/api/v1/market/prices?coins=${coins}`),
 
   snapshot: (coinId: string) => fetchJSON<CoinSnapshot>(`/api/v1/market/snapshot/${coinId}`),
+
+  marketSignals: () => fetchJSON<{ signals: MarketSignals; count: number }>('/api/v1/market/signals'),
+
+  setPriceAlert: (alert: { coin_id: string; symbol: string; current_price: number; threshold_price: number; direction: string }) =>
+    fetchJSON<{ status: string; message: string; alert: Record<string, unknown> }>('/api/v1/telegram/alert', {
+      method: 'POST',
+      body: JSON.stringify(alert),
+    }),
+
+  telegramAlerts: () => fetchJSON<{ alerts: Array<Record<string, unknown>>; count: number }>('/api/v1/telegram/alerts'),
 
   openInterest: (symbol = 'BTC') =>
     fetchJSON<OIData>(`/api/v1/market/open-interest?symbol=${symbol}`),
 
   fundingRates: (symbol = 'BTC') =>
     fetchJSON<FundingRateData>(`/api/v1/market/funding-rates?symbol=${symbol}`),
+
+  marketHistory: (coin = 'bitcoin', days = 7) =>
+    fetchJSON<MarketHistoryResponse>(`/api/v1/market/history?coin=${coin}&days=${days}`),
+
+  // Protected endpoint — relative path so nginx injects X-API-Key (same pattern as PortfolioChart)
+  scanChart: (payload: ChartScanRequest) =>
+    fetch('/api/v1/chat/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then(async (r) => {
+      if (!r.ok) {
+        const detail = await r.text();
+        throw new Error(`API ${r.status}: ${detail || r.statusText}`);
+      }
+      return r.json() as Promise<ChartScanResponse>;
+    }),
 
   backtestStrategies: () => fetchJSON<{ strategies: Array<{ id: string; name: string }> }>('/api/v1/backtest/strategies'),
 

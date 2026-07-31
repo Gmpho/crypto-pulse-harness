@@ -3,7 +3,6 @@ import Layout from '../components/layout/Layout.astro';
 import { Button } from '../components/ui/Button';
 import { DeveloperCLIDrawer } from '../components/widgets/DeveloperCLIDrawer';
 import { WhopSubscriptionStatus } from '../components/widgets/WhopSubscriptionStatus';
-import { PriceTicker } from '../components/widgets/PriceTicker';
 import { MarketSentiment } from '../components/widgets/MarketSentiment';
 import { SwapCard } from '../components/widgets/SwapCard';
 import { TelegramLinkCard } from '../components/widgets/TelegramLinkCard';
@@ -11,6 +10,8 @@ import { BearShieldBanner } from '../components/widgets/BearShieldBanner';
 import { WhaleTrackerCard } from '../components/widgets/WhaleTrackerCard';
 import { CommandQueueMonitor } from '../components/widgets/CommandQueueMonitor';
 import { TradeGuardCard } from '../components/widgets/TradeGuardCard';
+import { DashboardChartsSection } from '../components/widgets/DashboardChartsSection';
+import { PortfolioChart } from '../components/widgets/PortfolioChart';
 import '../styles/global.css';
 ---
 
@@ -47,19 +48,7 @@ import '../styles/global.css';
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <!-- Left column: market data -->
       <div class="lg:col-span-7 space-y-6">
-        <div class="glass-card rounded-2xl p-6 border border-crypto-cyan/20 neon-border-purple">
-          <div class="flex items-center justify-between mb-4">
-            <div>
-              <h2 class="text-lg font-bold text-crypto-text">Market Overview</h2>
-              <p class="text-xs text-crypto-muted">24h watchlist and price action</p>
-            </div>
-            <div class="flex items-center gap-2 text-xs text-crypto-muted font-mono">
-              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Live</span>
-            </div>
-          </div>
-          <PriceTicker client:load />
-        </div>
+        <DashboardChartsSection client:load />
 
         <TelegramLinkCard client:load />
 
@@ -69,6 +58,16 @@ import '../styles/global.css';
       <!-- Right column: trading controls & navigation -->
       <div class="lg:col-span-5 space-y-6">
         <SwapCard client:load />
+
+        <div class="glass-card rounded-2xl p-6 border border-crypto-gold/20">
+          <div class="flex items-center gap-2 mb-4">
+            <svg class="w-5 h-5 text-crypto-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3v18h18M8 17l3-4 4 3 5-7" />
+            </svg>
+            <h3 class="text-lg font-bold text-crypto-text">Portfolio Allocation</h3>
+          </div>
+          <PortfolioChart client:load height={280} />
+        </div>
 
         <WhaleTrackerCard client:load />
 

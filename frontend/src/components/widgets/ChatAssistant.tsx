@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bot, Send, Sparkles, User, RefreshCw, Trash2, Globe } from 'lucide-react';
+import { Bot, Send, Sparkles, User, RefreshCw, Trash2, Globe, Paperclip, Camera, X, ImagePlus } from 'lucide-react';
+import { fileToDataUri, getClipboardImage, captureChart } from '../../lib/chartCapture';
 
 interface ChatMessage {
   sender: 'user' | 'assistant';
   text: string;
   provider?: string;
+  image?: string;
 }
 
 const INITIAL_MESSAGES: ChatMessage[] = [
@@ -84,6 +86,9 @@ export function ChatAssistant() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [webSearchEnabled, setWebSearchEnabled] = useState(true);
+  const [imageData, setImageData] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -135,15 +140,50 @@ export function ChatAssistant() {
   const handleSend = async (e: React.SyntheticEvent) => {
     e.preventDefault();
 
-    if (!input.trim() || loading) return;
-
     const userText = input.trim();
+    const img = imageData;
+    if ((!userText && !img) || loading) return;
+
     setInput('');
-    const updatedMessages: ChatMessage[] = [...messages, { sender: 'user', text: userText }];
+    setImageData(null);
+    setErrorMsg('');
+    const updatedMessages: ChatMessage[] = [
+      ...messages,
+      { sender: 'user', text: userText || 'Analyze this chart.', image: img ?? undefined },
+    ];
     setMessages(updatedMessages);
     setLoading(true);
 
     try {
+      if (img) {
+        // Vision path → protected /chat/scan (relative path → nginx injects X-API-Key)
+        const mime = img.split(';')[0].split(':')[1] || 'image/png';
+        const res = await fetch('/api/v1/chat/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            text: userText || 'Analyze this chart.',
+            image_base64: img,
+            image_mime: mime,
+          }),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          setMessages((prev) => [
+            ...prev,
+            { sender: 'assistant', text: data.reply, provider: data.model_used || data.provider },
+          ]);
+        } else {
+          setMessages((prev) => [
+            ...prev,
+            { sender: 'assistant', text: 'Chart analysis service unavailable. Please try again.' },
+          ]);
+        }
+        setLoading(false);
+        return;
+      }
+
       // Build conversation history for multi-turn AI memory (last 6 turns)
       const historyPayload = updatedMessages.slice(-7, -1).map((m) => ({
         sender: m.sender,
@@ -180,6 +220,40 @@ export function ChatAssistant() {
       ]);
     }
     setLoading(false);
+  };
+
+  const handleAttach = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setErrorMsg('');
+      const dataUri = await fileToDataUri(file);
+      setImageData(dataUri);
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Failed to read image.');
+    }
+  };
+
+  const handleCapture = async () => {
+    const node = document.querySelector('[data-chart-capture]') as HTMLElement | null;
+    if (!node) {
+      setErrorMsg('No chart found on this page to capture.');
+      return;
+    }
+    try {
+      setErrorMsg('');
+      const dataUri = await captureChart(node, 'cryptopulse-chart.png');
+      setImageData(dataUri);
+    } catch (err) {
+      setErrorMsg((err as Error).message || 'Failed to capture chart.');
+    }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent) => {
+    const imgPromise = getClipboardImage(e.clipboardData.items);
+    if (imgPromise) {
+      e.preventDefault();
+      imgPromise.then(setImageData).catch((err) => setErrorMsg(err.message));
+    }
   };
 
   return (
@@ -248,6 +322,13 @@ export function ChatAssistant() {
               }`}
             >
               {m.sender === 'assistant' ? <FormattedText text={m.text} /> : m.text}
+              {m.image && (
+                <img
+                  src={m.image}
+                  alt="attached chart"
+                  className="mt-2 rounded-lg max-h-40 w-auto border border-white/10"
+                />
+              )}
               {m.provider && (
                 <div className="text-[10px] opacity-60 font-mono mt-2 pt-1 border-t border-white/10 flex items-center justify-between">
                   <span>Model: {m.provider.toUpperCase()}</span>
@@ -271,21 +352,74 @@ export function ChatAssistant() {
       </div>
 
       {/* Input Form */}
-      <form onSubmit={handleSend} className="pt-4 border-t border-crypto-border/40 flex items-center gap-2 mt-2">
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask AI assistant about BTC, ETH, regime or live news…"
-          className="flex-1 px-4 py-2.5 rounded-xl bg-slate-900/60 border border-crypto-border/50 text-crypto-text text-sm placeholder:text-crypto-muted/60 focus:outline-none focus:border-crypto-purple transition-all"
-        />
-        <button
-          type="submit"
-          disabled={loading || !input.trim()}
-          className="px-4 py-2.5 rounded-xl bg-crypto-purple text-white hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 shadow-md shadow-crypto-purple/20 flex items-center justify-center"
-        >
-          <Send className="w-4 h-4" />
-        </button>
+      <form onSubmit={handleSend} className="pt-4 border-t border-crypto-border/40 mt-2">
+        {errorMsg && (
+          <div className="mb-2 px-3 py-2 rounded-lg text-xs text-red-400 bg-red-500/10 border border-red-500/30 flex items-center justify-between">
+            <span>{errorMsg}</span>
+            <button type="button" onClick={() => setErrorMsg('')} className="text-red-400/70 hover:text-red-300">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {imageData && (
+          <div className="mb-2 flex items-center gap-2">
+            <div className="relative">
+              <img src={imageData} alt="attachment preview" className="h-16 w-auto rounded-lg border border-crypto-border/50 object-cover" />
+              <button
+                type="button"
+                onClick={() => setImageData(null)}
+                title="Remove attachment"
+                className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-red-500 text-white flex items-center justify-center hover:bg-red-400"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+            <span className="text-xs text-crypto-muted font-mono">Chart attached — send to analyze</span>
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          <input
+            type="file"
+            accept="image/*"
+            ref={fileInputRef}
+            className="hidden"
+            onChange={(e) => {
+              handleAttach(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach chart screenshot"
+            className="p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 text-crypto-muted hover:text-crypto-cyan border border-crypto-border/50 transition-all"
+          >
+            <ImagePlus className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleCapture}
+            title="Capture chart from this page"
+            className="p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-700/60 text-crypto-muted hover:text-crypto-cyan border border-crypto-border/50 transition-all"
+          >
+            <Camera className="w-4 h-4" />
+          </button>
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onPaste={handlePaste}
+            placeholder="Ask AI assistant about BTC, ETH, regime or live news…"
+            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-900/60 border border-crypto-border/50 text-crypto-text text-sm placeholder:text-crypto-muted/60 focus:outline-none focus:border-crypto-purple transition-all"
+          />
+          <button
+            type="submit"
+            disabled={loading || (!input.trim() && !imageData)}
+            className="px-4 py-2.5 rounded-xl bg-crypto-purple text-white hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 shadow-md shadow-crypto-purple/20 flex items-center justify-center"
+          >
+            {imageData ? <Paperclip className="w-4 h-4" /> : <Send className="w-4 h-4" />}
+          </button>
+        </div>
       </form>
     </div>
   );

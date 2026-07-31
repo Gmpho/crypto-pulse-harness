@@ -5,7 +5,7 @@ import { api, type QueueStatus } from '../../lib/api';
 export function CommandQueueMonitor() {
   const [data, setData] = useState<QueueStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const eventsEndRef = useRef<HTMLDivElement>(null);
+  const eventsListRef = useRef<HTMLDivElement>(null);
 
   const fetchStatus = async () => {
     try {
@@ -24,7 +24,9 @@ export function CommandQueueMonitor() {
   }, []);
 
   useEffect(() => {
-    eventsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (eventsListRef.current) {
+      eventsListRef.current.scrollTop = eventsListRef.current.scrollHeight;
+    }
   }, [data?.recent_events]);
 
   const totalDepth = (data?.critical_depth || 0) + (data?.trading_depth || 0) + (data?.routine_depth || 0);
@@ -73,7 +75,7 @@ export function CommandQueueMonitor() {
 
           <div>
             <div className="text-[10px] text-crypto-muted uppercase font-mono mb-2">Recent Events</div>
-            <div className="max-h-28 overflow-y-auto space-y-1">
+            <div className="max-h-28 overflow-y-auto space-y-1" ref={eventsListRef}>
               {data.recent_events.length === 0 ? (
                 <p className="text-xs text-crypto-muted italic">No events yet</p>
               ) : (
@@ -84,7 +86,6 @@ export function CommandQueueMonitor() {
                   </div>
                 ))
               )}
-              <div ref={eventsEndRef} />
             </div>
           </div>
         </>

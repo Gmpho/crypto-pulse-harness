@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ArrowDownUp } from 'lucide-react';
+import { WATCHLIST } from '../../lib/api';
 
 export function SwapCard() {
   const [fromCoin, setFromCoin] = useState('USDT');
@@ -20,14 +21,14 @@ export function SwapCard() {
   };
 
   useEffect(() => {
-    fetch('/api/v1/market/prices?coins=bitcoin,ethereum,solana')
+    fetch('/api/v1/market/prices?coins=' + WATCHLIST.map((c) => c.id).join(','))
       .then(r => r.json())
       .then(data => {
         const map: Record<string, number> = { USDT: 1 };
         if (data.coins) {
-          if (data.coins.bitcoin) map['BTC'] = data.coins.bitcoin.price_usd;
-          if (data.coins.ethereum) map['ETH'] = data.coins.ethereum.price_usd;
-          if (data.coins.solana) map['SOL'] = data.coins.solana.price_usd;
+          for (const coin of WATCHLIST) {
+            if (data.coins[coin.id]) map[coin.symbol] = data.coins[coin.id].price_usd;
+          }
         }
         setPrices(map);
       })
@@ -49,7 +50,7 @@ export function SwapCard() {
     setToCoin(fromCoin);
   };
 
-  const coins = ['USDT', 'BTC', 'ETH', 'SOL'];
+  const coins = ['USDT', ...WATCHLIST.map((c) => c.symbol)];
 
   return (
     <div className="glass-card rounded-2xl p-6 border border-crypto-cyan/20">

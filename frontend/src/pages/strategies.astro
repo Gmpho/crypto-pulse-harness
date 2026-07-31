@@ -2,6 +2,7 @@
 import Layout from '../components/layout/Layout.astro';
 import { FundingRateArbWidget, CrossExchangeArbWidget, GridTraderWidget } from '../components/widgets/StrategyWidgets';
 import { AdvancedStrategyGrid } from '../components/widgets/AdvancedStrategyGrid';
+import { BacktestPanel } from '../components/widgets/BacktestPanel';
 import '../styles/global.css';
 ---
 
@@ -29,6 +30,8 @@ import '../styles/global.css';
         Start/Stop buttons send MQTT commands directly to the Hummingbot engine.
       </p>
     </div>
+
+    <BacktestPanel client:load />
 
     <div class="border-t border-crypto-border/20 pt-8">
       <AdvancedStrategyGrid client:load />

@@ -1,0 +1,51 @@
+---
+import Layout from '../components/layout/Layout.astro';
+import { ChartsPagePanel } from '../components/widgets/ChartsPagePanel';
+import { PortfolioChart } from '../components/widgets/PortfolioChart';
+import { MarketSentiment } from '../components/widgets/MarketSentiment';
+import '../styles/global.css';
+---
+
+<Layout>
+  <div class="pt-24 pb-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+    <!-- Page header -->
+    <div class="mb-8">
+      <h1 class="text-3xl font-bold text-crypto-text">Charts & Analytics</h1>
+      <p class="text-crypto-muted mt-1">Price history, portfolio allocation, and market sentiment</p>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Price chart -->
+      <div class="lg:col-span-8 space-y-6">
+        <div class="glass-card rounded-2xl p-6 border border-crypto-cyan/20">
+          <ChartsPagePanel client:load />
+        </div>
+
+        <MarketSentiment client:load />
+      </div>
+
+      <!-- Portfolio column -->
+      <div class="lg:col-span-4 space-y-6">
+        <div class="glass-card rounded-2xl p-6 border border-crypto-gold/20">
+          <div class="flex items-center gap-2 mb-4">
+            <svg class="w-5 h-5 text-crypto-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3v18h18M8 17l3-4 4 3 5-7" />
+            </svg>
+            <h3 class="text-lg font-bold text-crypto-text">Portfolio Allocation</h3>
+          </div>
+          <PortfolioChart client:load height={320} />
+        </div>
+
+        <div class="glass-card rounded-2xl p-6 border border-crypto-border/30">
+          <h3 class="text-lg font-bold text-crypto-text mb-2">About Charts</h3>
+          <p class="text-xs text-crypto-muted leading-relaxed">
+            Price history is sourced from the CoinGecko market_chart API. When the public
+            API is throttled or unreachable, the system falls back to simulated data and
+            labels it accordingly. Portfolio allocation is computed from your live exchange
+            balances valued at current market prices.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</Layout>
