@@ -39,6 +39,7 @@ class LLMRouter:
         openai_api_key: str = "",
         anthropic_api_key: str = "",
         groq_model: str = "llama-3.3-70b-versatile",
+        groq_vision_model: str = "qwen/qwen3.6-27b",
         ollama_model: str = "llama3:latest",
         openrouter_model: str = "deepseek/deepseek-r1",
         openai_model: str = "gpt-4o",
@@ -54,6 +55,7 @@ class LLMRouter:
 
 
         self.groq_model = groq_model
+        self.groq_vision_model = groq_vision_model or os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.6-27b")
         self.ollama_model = ollama_model
         self.openrouter_model = openrouter_model
         self.openai_model = openai_model
@@ -101,6 +103,81 @@ class LLMRouter:
         except Exception as e:
             logger.warning(f"[LLM Router] Groq attempt failed: {e}")
         return None
+
+    @staticmethod
+    def _strip_think(text: str) -> str:
+        """Removes <think>...</think> reasoning blocks some models emit."""
+        if not text:
+            return text
+        import re
+        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+        return cleaned.strip()
+
+    def generate_vision(self, system_prompt: str, user_prompt: str, image_base64: str, mime: str = "image/png") -> LLMResponse:
+        """Sends an image alongside a prompt to a vision-capable model (Groq qwen)."""
+        if not self.groq_api_key:
+            return LLMResponse(
+                content="VISION_UNAVAILABLE: GROQ_API_KEY not set.",
+                model_used="none",
+                provider="fallback",
+                latency_ms=0,
+            )
+        if not image_base64:
+            return LLMResponse(
+                content="VISION_UNAVAILABLE: No image provided.",
+                model_used="none",
+                provider="fallback",
+                latency_ms=0,
+            )
+
+        start = time.monotonic()
+        data_uri = image_base64 if image_base64.startswith("data:") else f"data:{mime};base64,{image_base64}"
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.groq_api_key}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": self.groq_vision_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": user_prompt},
+                        {"type": "image_url", "image_url": {"url": data_uri}},
+                    ],
+                },
+            ],
+            "temperature": 0.3,
+        }
+        try:
+            with httpx.Client(timeout=60.0) as client:
+                resp = client.post(url, headers=headers, json=payload)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    latency = (time.monotonic() - start) * 1000
+                    content = self._strip_think(data["choices"][0]["message"]["content"])
+                    usage = data.get("usage", {})
+                    logger.info(f"[LLM Router] Groq vision ({self.groq_vision_model}) success in {latency:.1f}ms")
+                    return LLMResponse(
+                        content=content,
+                        model_used=self.groq_vision_model,
+                        provider="groq",
+                        latency_ms=round(latency, 1),
+                        tokens_in=usage.get("prompt_tokens", 0),
+                        tokens_out=usage.get("completion_tokens", 0),
+                    )
+                else:
+                    logger.warning(f"[LLM Router] Groq vision failed with HTTP {resp.status_code}: {resp.text[:300]}")
+        except Exception as e:
+            logger.warning(f"[LLM Router] Groq vision attempt failed: {e}")
+        return LLMResponse(
+            content="VISION_UNAVAILABLE: The vision model could not analyze the image.",
+            model_used="none",
+            provider="fallback",
+            latency_ms=round((time.monotonic() - start) * 1000, 1),
+        )
 
     def _call_ollama(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
         start = time.monotonic()

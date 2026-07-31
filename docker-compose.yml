@@ -24,7 +24,10 @@ services:
       - ./SKILL.md:/app/SKILL.md
       - ./scripts:/app/scripts
       - ./hummingbot_files/hummingbot_conf/connectors:/app/hummingbot_files/hummingbot_conf/connectors
+      - ./hummingbot_files/hummingbot_conf/scripts:/app/hummingbot_files/hummingbot_conf/scripts
       - ./hummingbot_files/hummingbot_scripts:/app/hummingbot_files/hummingbot_scripts
+      - ./hummingbot_files/hummingbot_logs:/app/hummingbot_files/hummingbot_logs
+      - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - frontend-net
       - backend-net

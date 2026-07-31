@@ -1,6 +1,7 @@
 """FastAPI Router for Option A Telegram Integration."""
 
 import logging
+import time
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 from crypto_pulse.services.telegram_service import TelegramService
@@ -20,10 +21,28 @@ class TelegramNotifyInput(BaseModel):
     message: str
 
 
+class TelegramAlertInput(BaseModel):
+    coin_id: str
+    symbol: str
+    current_price: float
+    threshold_price: float
+    direction: str = "above"
+
+
+# In-memory price alert registry (survives per-process; DB persistence TBD)
+PRICE_ALERTS: list[dict] = []
+
+
 @router.get("/telegram/status")
 async def get_telegram_status(user_id: int = Query(default=1)):
     """Return the current Telegram account linking status."""
     return TelegramService.get_status(user_id=user_id)
+
+
+@router.get("/telegram/alerts")
+async def list_telegram_alerts():
+    """List registered price-threshold alerts."""
+    return {"alerts": PRICE_ALERTS, "count": len(PRICE_ALERTS)}
 
 
 @router.post("/telegram/generate-link")
@@ -60,3 +79,28 @@ async def send_telegram_alert(body: TelegramNotifyInput):
     if not success:
         raise HTTPException(status_code=500, detail="Failed to deliver Telegram notification")
     return {"status": "SUCCESS", "message": "Notification dispatched."}
+
+
+@router.post("/telegram/alert")
+async def create_price_alert(body: TelegramAlertInput):
+    """One-click price-threshold alert: bell icon on a watchlist card registers a trigger."""
+    alert = {
+        "id": f"alert-{int(time.time() * 1000)}",
+        "coin_id": body.coin_id,
+        "symbol": body.symbol.upper(),
+        "current_price": body.current_price,
+        "threshold_price": body.threshold_price,
+        "direction": body.direction,
+        "created_at": time.time(),
+    }
+    PRICE_ALERTS.append(alert)
+
+    message = (
+        f"[ALERT SET] {alert['symbol']} {alert['direction']} "
+        f"${alert['threshold_price']:,.2f} (currently ${alert['current_price']:,.2f})"
+    )
+    status = TelegramService.get_status()
+    if status.get("linked") and status.get("chat_id"):
+        await TelegramService.send_notification(chat_id=status["chat_id"], message=message)
+
+    return {"status": "SUCCESS", "message": "Price alert registered.", "alert": alert}

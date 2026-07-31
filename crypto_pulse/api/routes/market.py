@@ -4,21 +4,24 @@ import asyncio
 import logging
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Depends
-from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer
+from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer, MOCK_PRICES
 from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
 from crypto_pulse.config.settings import settings
 from crypto_pulse.api.middleware.auth import require_api_key
 from crypto_pulse.mqtt import get_mqtt_client
+from crypto_pulse.api.hummingbot_crypt import encrypt_secret_value, try_decrypt_secret_value
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["market"])
 
 TOP_COINS = ["bitcoin", "ethereum", "solana", "ripple", "cardano",
-             "dogecoin", "avalanche-2", "polkadot", "chainlink", "polygon"]
+             "dogecoin", "avalanche-2", "polkadot", "chainlink", "polygon-ecosystem-token"]
+
+DEFAULT_PRICE_COINS = ",".join(TOP_COINS)
 
 
 @router.get("/market/prices")
-async def get_market_prices(coins: str = Query(default="bitcoin,ethereum,solana", description="Comma-separated coin ids")):
+async def get_market_prices(coins: str = Query(default=DEFAULT_PRICE_COINS, description="Comma-separated coin ids")):
     cg = CoinGeckoMCPServer(api_key=settings.coingecko_api_key)
     coin_ids = [c.strip() for c in coins.split(",") if c.strip()]
     results = {}
@@ -39,6 +42,169 @@ async def get_coin_snapshot(coin_id: str):
     except Exception as e:
         logger.error(f"Snapshot fetch failed for {coin_id}: {e}")
         raise HTTPException(status_code=502, detail=f"Snapshot unavailable for {coin_id}")
+
+
+_HISTORY_CACHE: dict = {}
+
+
+@router.get("/market/history")
+async def get_market_history(coin: str = Query(default="bitcoin", description="CoinGecko coin id"),
+                             days: int = Query(default=7, ge=1, le=90, description="History window in days")):
+    cg = CoinGeckoMCPServer(api_key=settings.coingecko_api_key)
+    cache_key = f"{coin.lower()}:{days}"
+    cached = _HISTORY_CACHE.get(cache_key)
+    if cached and (time.time() - cached[0]) < 60:
+        return cached[1]
+    try:
+        data = await cg.fetch_market_history(coin.lower(), days)
+    except Exception as e:
+        logger.error(f"History fetch failed for {coin}: {e}")
+        raise HTTPException(status_code=502, detail=f"History unavailable for {coin}")
+    if data.get("prices"):
+        _HISTORY_CACHE[cache_key] = (time.time(), data)
+    return data
+
+
+SYMBOL_TO_COIN_ID = {
+    "BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana", "XRP": "ripple",
+    "ADA": "cardano", "DOGE": "dogecoin", "AVAX": "avalanche-2", "DOT": "polkadot",
+    "LINK": "chainlink", "POL": "polygon-ecosystem-token", "BNB": "binancecoin",
+    "TRX": "tron", "LTC": "litecoin", "BCH": "bitcoin-cash", "UNI": "uniswap",
+}
+
+_PRICE_CACHE: dict = {}
+_POLL_CACHE: dict = {}
+
+
+async def _fetch_asset_usd_prices() -> dict:
+    """Returns {SYMBOL: usd_price} for known assets with 60s caching."""
+    global _PRICE_CACHE
+    if _PRICE_CACHE and (time.time() - _PRICE_CACHE.get("_ts", 0)) < 60:
+        return {k: v for k, v in _PRICE_CACHE.items() if k != "_ts"}
+    cg = CoinGeckoMCPServer(api_key=settings.coingecko_api_key)
+    ids = ",".join(sorted(set(SYMBOL_TO_COIN_ID.values())))
+    prices = {}
+    try:
+        url = "https://api.coingecko.com/api/v3/simple/price"
+        params = {"ids": ids, "vs_currencies": "usd"}
+        headers = {"x-cg-demo-api-key": settings.coingecko_api_key} if settings.coingecko_api_key else {}
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.get(url, params=params, headers=headers)
+            if resp.status_code == 200:
+                data = resp.json()
+                for sym, coin_id in SYMBOL_TO_COIN_ID.items():
+                    if coin_id in data and data[coin_id].get("usd"):
+                        prices[sym] = float(data[coin_id]["usd"])
+    except Exception as e:
+        logger.warning(f"Simple price fetch failed: {e}. Using fallback prices.")
+    for sym, coin_id in SYMBOL_TO_COIN_ID.items():
+        prices.setdefault(sym, MOCK_PRICES.get(coin_id, 1.0))
+    prices["USDT"] = 1.0
+    prices["USDC"] = 1.0
+    prices["BUSD"] = 1.0
+    prices["FDUSD"] = 1.0
+    for sym, coin_id in SYMBOL_TO_COIN_ID.items():
+        prices[f"LD{sym}"] = prices.get(sym, 1.0)  # Binance flexible savings wrappers
+    for stable in ("USDT", "USDC", "BUSD", "FDUSD"):
+        prices[f"LD{stable}"] = 1.0
+    _PRICE_CACHE = {**prices, "_ts": time.time()}
+    return prices
+
+
+@router.get("/market/portfolio", dependencies=[Depends(require_api_key)])
+async def get_market_portfolio():
+    """Returns live exchange balances valued in USD with allocation breakdown."""
+    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
+    connected_exchanges = []
+    if os.path.isdir(conf_dir):
+        for fname in os.listdir(conf_dir):
+            if fname.endswith("_api_keys.yml"):
+                connected_exchanges.append(fname.replace("_api_keys.yml", ""))
+
+    balances = {}
+    for exch in connected_exchanges:
+        yml_path = os.path.join(conf_dir, f"{exch}_api_keys.yml")
+        try:
+            with open(yml_path) as f:
+                cfg = yaml.safe_load(f) or {}
+            key = try_decrypt_secret_value(cfg.get(f"{exch}_api_key", "") or "")
+            secret = try_decrypt_secret_value(cfg.get(f"{exch}_api_secret", "") or "")
+            passphrase = try_decrypt_secret_value(cfg.get(f"{exch}_passphrase") or "") if cfg.get(f"{exch}_passphrase") else None
+
+            import hashlib, hmac
+
+            if exch == "binance":
+                ts = int(time.time() * 1000)
+                query = f"timestamp={ts}"
+                sig = hmac.new(secret.encode(), query.encode(), hashlib.sha256).hexdigest()
+                url = f"https://api.binance.com/api/v3/account?{query}&signature={sig}"
+                headers = {"X-MBX-APIKEY": key}
+                async with httpx.AsyncClient(timeout=10) as c:
+                    r = await c.get(url, headers=headers)
+                if r.status_code == 200:
+                    for bal in r.json().get("balances", []):
+                        total = float(bal["free"]) + float(bal["locked"])
+                        if total > 0:
+                            balances[bal["asset"]] = balances.get(bal["asset"], 0.0) + total
+            elif exch == "okx":
+                ts = str(int(time.time() * 1000))
+                path = "/api/v5/account/balance"
+                msg = ts + "GET" + path
+                sig = base64.b64encode(hmac.new(secret.encode(), msg.encode(), hashlib.sha256).digest()).decode()
+                headers = {
+                    "OK-ACCESS-KEY": key, "OK-ACCESS-SIGN": sig,
+                    "OK-ACCESS-TIMESTAMP": ts, "OK-ACCESS-PASSPHRASE": passphrase or "",
+                }
+                async with httpx.AsyncClient(timeout=10) as c:
+                    r = await c.get(f"https://www.okx.com{path}", headers=headers)
+                if r.status_code == 200:
+                    for bal in r.json().get("data", [{}])[0].get("details", []):
+                        total = float(bal.get("eq", 0))
+                        if total > 0:
+                            balances[bal["ccy"]] = balances.get(bal["ccy"], 0.0) + total
+            elif exch == "bybit":
+                ts = str(int(time.time() * 1000))
+                msg = ts + key + "5000" + ""
+                sig = hmac.new(secret.encode(), msg.encode(), hashlib.sha256).hexdigest()
+                headers = {
+                    "X-BAPI-API-KEY": key, "X-BAPI-TIMESTAMP": ts,
+                    "X-BAPI-SIGN": sig, "X-BAPI-RECV-WINDOW": "5000",
+                }
+                async with httpx.AsyncClient(timeout=10) as c:
+                    r = await c.get("https://api.bybit.com/v5/account/wallet-balance", headers=headers)
+                if r.status_code == 200:
+                    for item in r.json().get("result", {}).get("list", []):
+                        for coin in item.get("coin", []):
+                            total = float(coin.get("walletBalance", 0))
+                            if total > 0:
+                                balances[coin["coin"]] = balances.get(coin["coin"], 0.0) + total
+        except Exception as e:
+            logger.warning(f"Portfolio fetch failed for {exch}: {e}")
+
+    prices = await _fetch_asset_usd_prices()
+    positions = []
+    total_value = 0.0
+    for sym, amount in balances.items():
+        usd_price = prices.get(sym.upper(), 0.0)
+        value_usd = amount * usd_price
+        if value_usd > 0:
+            total_value += value_usd
+        positions.append({
+            "symbol": sym.upper(),
+            "amount": round(amount, 8),
+            "price_usd": usd_price,
+            "value_usd": round(value_usd, 2),
+        })
+    positions.sort(key=lambda p: p["value_usd"], reverse=True)
+    for p in positions:
+        p["pct"] = round((p["value_usd"] / total_value * 100) if total_value else 0.0, 2)
+
+    return {
+        "status": "SUCCESS",
+        "total_value_usd": round(total_value, 2),
+        "asset_count": len(positions),
+        "positions": positions,
+    }
 
 
 @router.get("/market/open-interest")
@@ -71,6 +237,95 @@ async def get_top_coins():
         except Exception as e:
             logger.warning(f"Failed to fetch {coin_id}: {e}")
     return {"coins": results, "count": len(results)}
+
+
+def _derive_signal(snapshot: dict) -> dict:
+    """Derive AI signal badges for a coin from its market snapshot."""
+    change = float(snapshot.get("24h_change_pct", 0) or 0)
+    trend = snapshot.get("trend", "NEUTRAL")
+    spark = snapshot.get("sparkline") or []
+
+    badges = []
+
+    if abs(change) >= 3.0:
+        badges.append({"type": "vol_spike", "label": "Vol Spike", "level": "warning"})
+    elif abs(change) >= 1.0:
+        badges.append({"type": "vol", "label": "Volatile", "level": "neutral"})
+
+    if trend == "BULLISH":
+        badges.append({"type": "regime", "label": "Bullish", "level": "bull"})
+    elif trend == "BEARISH":
+        badges.append({"type": "regime", "label": "Bearish", "level": "bear"})
+    else:
+        badges.append({"type": "regime", "label": "Neutral", "level": "neutral"})
+
+    if len(spark) >= 2:
+        window = spark[-24:]
+        avg = sum(window) / len(window)
+        std = (sum((p - avg) ** 2 for p in window) / len(window)) ** 0.5
+        volatility_pct = (std / avg * 100) if avg else 0.0
+    else:
+        volatility_pct = abs(change)
+
+    # Volume-heavy move heuristic for whale activity
+    volume = float(snapshot.get("24h_volume", 0) or 0)
+    if abs(change) >= 1.5 and volume > 1_000_000_000:
+        badges.append({"type": "whale", "label": "Whale Activity", "level": "bull"})
+
+    momentum = 0.8 * change + 0.2 * (3 if trend == "BULLISH" else -3 if trend == "BEARISH" else 0)
+
+    return {
+        "coin_id": snapshot.get("coin_id"),
+        "symbol": snapshot.get("symbol"),
+        "badges": badges,
+        "volatility_pct": round(volatility_pct, 2),
+        "momentum": round(momentum, 2),
+        "score": round(min(100, max(0, 50 + momentum * 3)), 1),
+    }
+
+
+@router.get("/market/signals")
+async def get_market_signals():
+    """AI signal badges + momentum scores for the watchlist (funding/volatility/regime/whale)."""
+    cg = CoinGeckoMCPServer(api_key=settings.coingecko_api_key)
+    binance = BinanceFuturesMCPServer()
+
+    snapshots = {}
+    for coin_id in TOP_COINS:
+        try:
+            snapshots[coin_id] = await cg.fetch_market_snapshot(coin_id)
+        except Exception as e:
+            logger.warning(f"Failed to fetch {coin_id}: {e}")
+
+    funding_by_symbol = {}
+    for snapshot in snapshots.values():
+        sym = snapshot.get("symbol", "")
+        if not sym or sym == "USDT":
+            continue
+        try:
+            fr = await binance.fetch_funding_rates(sym)
+            funding_by_symbol[sym] = {
+                "avg_rate": fr.get("avg_funding_rate"),
+                "bias": fr.get("funding_bias"),
+            }
+        except Exception as e:
+            logger.debug(f"Funding failed for {sym}: {e}")
+
+    signals = {}
+    for coin_id, snapshot in snapshots.items():
+        sig = _derive_signal(snapshot)
+        sym = snapshot.get("symbol", "")
+        funding = funding_by_symbol.get(sym)
+        if funding and funding.get("bias"):
+            sig["funding"] = funding
+            sig["badges"].insert(0, {
+                "type": "funding",
+                "label": f"Fund {funding['bias']}",
+                "level": "bull" if funding["bias"] == "BULLISH" else "bear" if funding["bias"] == "BEARISH" else "neutral",
+            })
+        signals[coin_id] = sig
+
+    return {"signals": signals, "count": len(signals)}
 
 
 @router.get("/market/triangular-scan")
@@ -113,6 +368,7 @@ async def get_triangular_scan(
 from pydantic import BaseModel
 import os
 import base64
+import time
 import yaml
 import sqlite3
 import pandas as pd
@@ -219,11 +475,11 @@ async def connect_exchange_gui(creds: ExchangeCredentialsInput):
 
         config_payload = {
             "connector": exch,
-            f"{exch}_api_key": creds.api_key,
-            f"{exch}_api_secret": creds.secret_key,
+            f"{exch}_api_key": encrypt_secret_value(creds.api_key),
+            f"{exch}_api_secret": encrypt_secret_value(creds.secret_key),
         }
         if creds.passphrase:
-            config_payload[f"{exch}_passphrase"] = creds.passphrase
+            config_payload[f"{exch}_passphrase"] = encrypt_secret_value(creds.passphrase)
 
         vault = _get_vault()
         vault.store_user_credentials(creds.user_id, {
@@ -237,7 +493,7 @@ async def connect_exchange_gui(creds: ExchangeCredentialsInput):
         os.chmod(target_path, stat_mod.S_IRUSR | stat_mod.S_IWUSR)
 
         logger.warning(
-            f"Credentials for {creds.exchange} stored in plaintext YAML for hummingbot at {target_path}. "
+            f"Credentials for {creds.exchange} stored in Hummingbot-encrypted YAML at {target_path}. "
             f"Encrypted copy held in BYOK vault for user {creds.user_id}."
         )
         logger.info(f"Mounted exchange credentials for {creds.exchange} at {target_path}")
@@ -487,9 +743,9 @@ async def get_arbitrage_status():
         try:
             with open(yml_path) as f:
                 cfg = yaml.safe_load(f) or {}
-            key = cfg.get(f"{exch}_api_key", "")
-            secret = cfg.get(f"{exch}_api_secret", "")
-            passphrase = cfg.get(f"{exch}_passphrase")
+            key = try_decrypt_secret_value(cfg.get(f"{exch}_api_key", "") or "")
+            secret = try_decrypt_secret_value(cfg.get(f"{exch}_api_secret", "") or "")
+            passphrase = try_decrypt_secret_value(cfg.get(f"{exch}_passphrase") or "") if cfg.get(f"{exch}_passphrase") else None
 
             import hashlib, hmac, time
 
@@ -562,19 +818,44 @@ async def get_arbitrage_status():
     except Exception:
         pass
 
-    # Check if hummingbot is running
+    # Detect the live Hummingbot strategy from its log file, and whether it is
+    # running, via the Docker Engine API socket (no docker CLI needed).
     running = False
     try:
-        import subprocess
-        result = subprocess.run(
-            ["docker", "ps", "--filter", "name=crypto-pulse-hummingbot", "--format", "{{.Status}}"],
-            capture_output=True,
-            text=True,
-            timeout=3
-        )
-        running = "Up" in result.stdout
-    except Exception:
-        pass
+        transport = httpx.HTTPTransport(uds="/var/run/docker.sock")
+        with httpx.Client(transport=transport, timeout=3) as c:
+            r = c.get("http://docker/containers/crypto-pulse-hummingbot/json")
+            if r.status_code == 200:
+                running = bool(r.json().get("State", {}).get("Running"))
+    except Exception as e:
+        logger.warning(f"Docker socket unavailable, falling back to log check: {e}")
+
+    hb_logs_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_logs")
+    try:
+        if os.path.isdir(hb_logs_dir):
+            candidates = []
+            now = time.time()
+            for fname in os.listdir(hb_logs_dir):
+                if fname.startswith("logs_") and fname.endswith(".log"):
+                    path = os.path.join(hb_logs_dir, fname)
+                    mtime = os.path.getmtime(path)
+                    candidates.append((mtime, fname, path))
+            if candidates:
+                latest = max(candidates, key=lambda c: c[0])
+                mtime, fname, _ = latest
+                if not running:
+                    running = (now - mtime) < 90
+                stem = fname[len("logs_"):-len(".log")]
+                if stem and stem != "hummingbot":
+                    norm = lambda s: s.replace("_", "").replace("-", "").lower()
+                    stem_aliases = {"smallbudgetarb": "SmallBudgetTriangularArb"}
+                    active_strategy = stem_aliases.get(norm(stem)) or next(
+                        (s for s in V1_STRATEGIES + list(V2_STRATEGIES.keys())
+                         if norm(s) == norm(stem)),
+                        stem.replace("_", "").title(),
+                    )
+    except Exception as e:
+        logger.warning(f"Could not inspect hummingbot logs: {e}")
 
     return {
         "status": status,

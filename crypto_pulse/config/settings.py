@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     llm_fallback_model: str = Field(
         default="claude-sonnet-4-20250514", description="Fallback LLM model"
     )
+    groq_vision_model: str = Field(
+        default="qwen/qwen3.6-27b", description="Groq vision model for chart/image analysis"
+    )
 
     # Coinbase x402 Protocol / Agentic Wallet
     x402_enabled: bool = Field(default=True, description="Enable Coinbase x402 payments")

@@ -38,6 +38,7 @@ class BacktestEngine:
         asset_qty = 0.0
         trades: List[Dict[str, Any]] = []
         portfolio_values: List[float] = []
+        portfolio_timestamps: List[str] = []
 
         window_size = 30
         for i in range(window_size, len(df)):
@@ -78,6 +79,7 @@ class BacktestEngine:
 
             total_val = cash + (asset_qty * current_close)
             portfolio_values.append(total_val)
+            portfolio_timestamps.append(str(timestamp))
 
         # Performance Metrics Calculation
         final_value = cash + (asset_qty * float(df["close"].iloc[-1]))
@@ -93,6 +95,15 @@ class BacktestEngine:
         cum_max = p_series.cummax()
         drawdown = (p_series - cum_max) / cum_max
         max_drawdown_pct = float(abs(drawdown.min()) * 100.0) if not drawdown.empty else 0.0
+
+        equity_curve = [
+            {"timestamp": ts, "value": round(float(val), 2)}
+            for ts, val in zip(portfolio_timestamps, portfolio_values)
+        ]
+        drawdown_curve = [
+            {"timestamp": ts, "drawdown_pct": round(float(dd) * 100.0, 3)}
+            for ts, dd in zip(portfolio_timestamps, drawdown)
+        ]
 
         win_trades = 0
         buy_price = 0.0
@@ -116,4 +127,6 @@ class BacktestEngine:
             "total_trades": len(trades),
             "win_rate_pct": round(win_rate_pct, 1),
             "trades_sample": trades[:5],
+            "equity_curve": equity_curve,
+            "drawdown_curve": drawdown_curve,
         }
