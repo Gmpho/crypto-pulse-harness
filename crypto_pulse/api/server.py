@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from crypto_pulse.api.routes import regime, market, backtest, execution, bot, memory, chat, whop, telegram, system
+from crypto_pulse.config.settings import settings
 from crypto_pulse.mqtt import get_mqtt_client
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,13 @@ app.include_router(telegram.router, prefix="/api/v1")
 app.include_router(system.router, prefix="/api/v1")
 app.include_router(chat.router)
 app.include_router(whop.router)
+
+# Paper Lab sandbox — fully removed in production when PAPER_LAB_ENABLED=false
+if settings.paper_lab_enabled:
+    from crypto_pulse.api.routes import lab as lab_routes
+
+    app.include_router(lab_routes.router, prefix="/api/v1")
+    logger.info("Paper Lab sandbox enabled: /api/v1/lab/*")
 
 
 

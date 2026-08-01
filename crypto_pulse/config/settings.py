@@ -100,6 +100,23 @@ class Settings(BaseSettings):
     mqtt_port: int = Field(default=1883, description="MQTT broker port")
     mqtt_namespace: str = Field(default="hbot", description="MQTT topic namespace")
 
+    # Paper Lab (isolated admin sandbox — never touches live pipeline)
+    paper_lab_enabled: bool = Field(
+        default=True, description="Enable isolated Paper Lab sandbox routes (/api/v1/lab/*)"
+    )
+    paper_starting_balance_usd: float = Field(
+        default=2.77, description="Virtual paper account starting balance in USD"
+    )
+    paper_fee_pct: float = Field(
+        default=0.001, description="Simulated taker fee fraction for paper fills (0.1%)"
+    )
+    paper_min_notional_usd: float = Field(
+        default=5.0, description="Binance real minimum order floor (display awareness only, not enforced)"
+    )
+    paper_lab_state_file: str = Field(
+        default="lab_paper_account.json", description="JSON snapshot path for the paper account"
+    )
+
     # Whop Integration
     whop_webhook_secret: str = Field(default="", description="Whop webhook signing secret")
 

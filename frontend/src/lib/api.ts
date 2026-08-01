@@ -108,6 +108,10 @@ export type BacktestResult = {
   win_rate_pct: number;
   equity_curve?: EquityPoint[];
   drawdown_curve?: DrawdownPoint[];
+  data_source?: string;
+  coin_id?: string | null;
+  min_notional_usd?: number;
+  min_notional_note?: string;
 };
 
 export type MarketHistoryResponse = {
@@ -180,6 +184,78 @@ export type TradeGuardData = {
   max_portfolio_drawdown: number;
 };
 
+export type LabStrategy = {
+  id: string;
+  name: string;
+  description: string;
+};
+
+export type LabPosition = {
+  symbol: string;
+  amount: number;
+  avg_price: number;
+  value_usd: number;
+  pnl_usd: number;
+  pnl_pct: number;
+};
+
+export type LabTradeRecord = {
+  timestamp: string;
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  qty: number;
+  price_usd: number;
+  total_usd: number;
+  fee_usd: number;
+};
+
+export type LabStatus = {
+  mode: string;
+  starting_balance_usd: number;
+  usd_balance: number;
+  positions: Record<string, LabPosition>;
+  positions_value_usd: number;
+  total_portfolio_usd: number;
+  total_pnl_usd: number;
+  total_pnl_pct: number;
+  total_trades: number;
+  fee_pct: number;
+  min_notional_usd: number;
+  enforce_min_notional: boolean;
+  live_floor_usd: number;
+  live_floor_note?: string;
+};
+
+export type LabAccountResponse = {
+  enabled: boolean;
+  isolated: boolean;
+  hunting_mode: boolean;
+  account: LabStatus;
+};
+
+export type LabRunResult = {
+  status: string;
+  reason?: string;
+  coin_id?: string;
+  symbol?: string;
+  price_usd?: number;
+  signal?: string;
+  confidence?: number;
+  strategy_id?: string;
+  events?: string[];
+  trades?: Array<{ status: string; record?: LabTradeRecord }>;
+  live_floor_note?: string;
+  usd_balance?: number;
+  total_portfolio_usd?: number;
+  total_pnl_usd?: number;
+  total_trades?: number;
+};
+
+export type LabHistoryResponse = {
+  trades: LabTradeRecord[];
+  count: number;
+};
+
 export type ChartScanResponse = {
   reply: string;
   provider: string;
@@ -240,12 +316,52 @@ export const api = {
       return r.json() as Promise<ChartScanResponse>;
     }),
 
-  backtestStrategies: () => fetchJSON<{ strategies: Array<{ id: string; name: string }> }>('/api/v1/backtest/strategies'),
+  backtestStrategies: () => fetchJSON<{ strategies: LabStrategy[] }>('/api/v1/backtest/strategies'),
 
-  runBacktest: (opts: { strategy_id?: string; initial_capital?: number; days?: number; base_price?: number }) =>
+  runBacktest: (opts: { strategy_id?: string; initial_capital?: number; days?: number; base_price?: number; data_source?: string; coin_id?: string }) =>
     fetchJSON<BacktestResult>('/api/v1/backtest/run', {
       method: 'POST',
       body: JSON.stringify(opts),
+    }),
+
+  labStatus: () => fetchJSON<LabAccountResponse>('/api/v1/lab/status'),
+
+  labStrategies: () => fetchJSON<{ strategies: LabStrategy[] }>('/api/v1/lab/strategies'),
+
+  labRun: (opts: { coin_id: string; strategy_id: string; allocation_pct?: number }) =>
+    fetch('/api/v1/lab/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts),
+    }).then(async (r) => {
+      if (!r.ok) {
+        const detail = await r.text();
+        throw new Error(`API ${r.status}: ${detail || r.statusText}`);
+      }
+      return r.json() as Promise<LabRunResult>;
+    }),
+
+  labReset: () =>
+    fetch('/api/v1/lab/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    }).then(async (r) => {
+      if (!r.ok) {
+        const detail = await r.text();
+        throw new Error(`API ${r.status}: ${detail || r.statusText}`);
+      }
+      return r.json() as Promise<{ status: string; account: LabStatus }>;
+    }),
+
+  labHistory: () =>
+    fetch('/api/v1/lab/history', {
+      headers: { 'Content-Type': 'application/json' },
+    }).then(async (r) => {
+      if (!r.ok) {
+        const detail = await r.text();
+        throw new Error(`API ${r.status}: ${detail || r.statusText}`);
+      }
+      return r.json() as Promise<LabHistoryResponse>;
     }),
 
   executions: (limit = 20) =>

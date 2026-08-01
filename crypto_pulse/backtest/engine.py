@@ -32,6 +32,27 @@ class BacktestEngine:
         })
         return df
 
+    def market_prices_to_ohlcv(self, prices: List) -> pd.DataFrame:
+        """Builds an OHLCV DataFrame from a CoinGecko market_chart prices list.
+
+        prices: list of [timestamp_ms, price] pairs.
+        Only closes are available from CoinGecko; open/high/low are derived
+        approximations so downstream strategies and metrics work unchanged.
+        """
+        if not prices:
+            return self.generate_synthetic_ohlcv(days=30, base_price=94250.0)
+
+        closes = pd.Series([float(p[1]) for p in prices])
+        timestamps = [p[0] for p in prices]
+        return pd.DataFrame({
+            "timestamp": pd.to_datetime(timestamps, unit="ms"),
+            "open": closes,
+            "high": closes * 1.001,
+            "low": closes * 0.999,
+            "close": closes,
+            "volume": 0.0,
+        })
+
     def run_backtest(self, strategy: BaseStrategy, df: pd.DataFrame) -> Dict[str, Any]:
         """Runs backtest of strategy over OHLCV dataset."""
         cash = self.initial_capital
@@ -48,9 +69,9 @@ class BacktestEngine:
 
             signal, confidence, meta = strategy.evaluate(sub_df)
 
-            # Execution Logic
-            if signal == "BUY" and cash > 50.0:
-                trade_usd = min(cash * 0.2, 500.0)
+            # Execution Logic — allow small accounts (e.g. $2.77) to trade
+            trade_usd = min(cash * 0.2, 500.0)
+            if signal == "BUY" and cash > trade_usd:
                 fee = trade_usd * self.fee_pct
                 qty_bought = (trade_usd - fee) / current_close
                 asset_qty += qty_bought

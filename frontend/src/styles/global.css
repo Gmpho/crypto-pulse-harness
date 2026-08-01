@@ -1,10 +1,34 @@
 @import "tailwindcss";
 
-@theme inline {
+@theme {
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
 
+  /* ── Light mode defaults (no .dark class on <html>) ── */
+  --color-crypto-base: #F8FAFC;
+  --color-crypto-bg: #EEF2F7;
+  --color-crypto-card: #FFFFFF;
+  --color-crypto-border: rgba(15, 23, 42, 0.12);
+  --color-crypto-green: #16A34A;
+  --color-crypto-red: #DC2626;
+  --color-crypto-gold: #D97706;
+  --color-crypto-purple: #7C3AED;
+  --color-crypto-blue: #2563EB;
+  --color-crypto-cyan: #0891B2;
+  --color-crypto-text: #0F172A;
+  --color-crypto-muted: #64748B;
+
+  --color-accent: var(--color-crypto-purple);
+  --color-accent-hover: #6D28D9;
+  --color-success: var(--color-crypto-green);
+  --color-danger: var(--color-crypto-red);
+  --color-warning: var(--color-crypto-gold);
+}
+
+/* ── Dark mode overrides (Layout.astro sets class="dark" by default) ── */
+.dark {
   --color-crypto-base: #0F172A;
+  --color-crypto-bg: #0F172A;
   --color-crypto-card: #1E293B;
   --color-crypto-border: rgba(148, 163, 184, 0.15);
   --color-crypto-green: #22C55E;
@@ -23,6 +47,18 @@
   --color-warning: var(--color-crypto-gold);
 }
 
+/* ── Glass surfaces (runtime-themeable) ── */
+:root {
+  --crypto-glass-bg: rgba(255, 255, 255, 0.7);
+  --crypto-glass-hover: rgba(255, 255, 255, 0.92);
+  --crypto-input-bg: rgba(255, 255, 255, 0.7);
+}
+.dark {
+  --crypto-glass-bg: rgba(30, 41, 59, 0.6);
+  --crypto-glass-hover: rgba(30, 41, 59, 0.8);
+  --crypto-input-bg: rgba(30, 41, 59, 0.6);
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
@@ -35,14 +71,14 @@
 }
 
 .glass-card {
-  background: rgba(30, 41, 59, 0.6);
+  background: var(--crypto-glass-bg);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--color-crypto-border);
 }
 
 .glass-card:hover {
-  background: rgba(30, 41, 59, 0.8);
+  background: var(--crypto-glass-hover);
   border-color: rgba(139, 92, 246, 0.3);
 }
 
@@ -55,7 +91,7 @@
 
 .gradient-border {
   position: relative;
-  background: rgba(30, 41, 59, 0.6);
+  background: var(--crypto-glass-bg);
   backdrop-filter: blur(16px);
   border-radius: 1rem;
 }
@@ -93,7 +129,7 @@
 }
 
 .glass-input {
-  background: rgba(30, 41, 59, 0.6);
+  background: var(--crypto-input-bg);
   border: 1px solid var(--color-crypto-border);
   backdrop-filter: blur(8px);
   color: var(--color-crypto-text);

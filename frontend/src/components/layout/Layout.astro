@@ -14,6 +14,15 @@ import '../../styles/global.css';
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
     <title>Crypto Pulse 2026 — AI Trading Intelligence</title>
+    <script is:inline>
+      (function () {
+        try {
+          var stored = localStorage.getItem('crypto-theme');
+          var dark = stored ? stored === 'dark' : true;
+          document.documentElement.classList.toggle('dark', dark);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="min-h-screen antialiased">
     <Header />

@@ -1,0 +1,18 @@
+---
+import Layout from '../components/layout/Layout.astro';
+import { LabPanel } from '../components/widgets/LabPanel';
+import '../styles/global.css';
+---
+
+<Layout>
+  <div class="pt-24 pb-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+    <div>
+      <h1 class="text-3xl font-bold text-crypto-text">Paper Lab</h1>
+      <p class="text-crypto-muted mt-1">
+        Isolated sandbox to practice trading and hunt for a profitable strategy — never touches your real balance.
+      </p>
+    </div>
+
+    <LabPanel client:load />
+  </div>
+</Layout>

@@ -34,7 +34,16 @@ COINGLASS_API_KEY=your_coinglass_api_key
 BINANCE_API_KEY=your_binance_key
 BINANCE_API_SECRET=your_binance_secret
 BINANCE_TESTNET=true
+
+# 🧪 Paper Lab (isolated sandbox)
+PAPER_LAB_ENABLED=true
+PAPER_STARTING_BALANCE_USD=2.77
+PAPER_FEE_PCT=0.001
+PAPER_MIN_NOTIONAL_USD=5.0
+PAPER_LAB_STATE_FILE=lab_paper_account.json
 ```
+
+> 🧪 The Paper Lab is **on by default** and fully isolated — it never touches your exchange keys, vault, or live pipeline. Set `PAPER_LAB_ENABLED=false` to disable its routes entirely.
 
 ---
 
@@ -99,3 +108,8 @@ curl -X POST http://localhost:8000/api/v1/chat \
 
 ### Open Dashboard in Browser
 Navigate to `http://localhost/dashboard` or `http://localhost/` in your web browser!
+
+### Open the Paper Lab
+Navigate to **http://localhost/lab** — practice on the virtual $2.77 account, run the backtest hunt, and toggle the 🌗 light/dark theme.
+
+> 📖 Full guide: [`docs/PAPER_LAB.md`](docs/PAPER_LAB.md)

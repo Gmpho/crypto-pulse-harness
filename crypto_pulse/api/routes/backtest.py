@@ -4,63 +4,55 @@ import logging
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Body
 from crypto_pulse.backtest.engine import BacktestEngine
-from crypto_pulse.strategies.base import BaseStrategy
+from crypto_pulse.lab.registry import STRATEGY_FACTORIES, STRATEGY_META
+from crypto_pulse.config.settings import settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["backtest"])
 
 
-class MaCrossoverStrategy(BaseStrategy):
-    """Simple moving average crossover strategy for backtesting."""
-    def __init__(self, fast_period: int = 7, slow_period: int = 25):
-        super().__init__(name=f"MA_Crossover_{fast_period}_{slow_period}")
-        self.fast_period = fast_period
-        self.slow_period = slow_period
-
-    def evaluate(self, df):
-        import pandas as pd
-        close = df["close"]
-        fast_ma = close.rolling(self.fast_period).mean()
-        slow_ma = close.rolling(self.slow_period).mean()
-        if len(close) < 2:
-            return "HOLD", 0.0, {"reason": "insufficient_data"}
-        if fast_ma.iloc[-1] > slow_ma.iloc[-1] and fast_ma.iloc[-2] <= slow_ma.iloc[-2]:
-            return "BUY", 0.65, {"strategy": self.name, "fast_ma": float(fast_ma.iloc[-1]),
-                                 "slow_ma": float(slow_ma.iloc[-1])}
-        if fast_ma.iloc[-1] < slow_ma.iloc[-1] and fast_ma.iloc[-2] >= slow_ma.iloc[-2]:
-            return "SELL", 0.60, {"strategy": self.name, "fast_ma": float(fast_ma.iloc[-1]),
-                                  "slow_ma": float(slow_ma.iloc[-1])}
-        return "HOLD", 0.0, {"reason": "no_crossover"}
-
-
-STRATEGIES = {
-    "ma_crossover": lambda: MaCrossoverStrategy(),
-}
-
-
 @router.get("/backtest/strategies")
 async def list_strategies():
-    return {
-        "strategies": [
-            {"id": "ma_crossover", "name": "MA Crossover (7/25)", "description": "Moving average crossover strategy"},
-        ]
-    }
+    return {"strategies": STRATEGY_META}
 
 
 @router.post("/backtest/run")
 async def run_backtest(
     strategy_id: str = Body(default="ma_crossover"),
-    initial_capital: float = Body(default=10000.0, ge=100),
+    initial_capital: float = Body(default=2.77, ge=1),
     days: int = Body(default=30, ge=7, le=365),
-    base_price: float = Body(default=94250.0, ge=1000),
+    base_price: float = Body(default=94250.0, ge=1),
+    data_source: str = Body(default="synthetic"),
+    coin_id: str = Body(default="bitcoin"),
 ):
-    if strategy_id not in STRATEGIES:
+    if strategy_id not in STRATEGY_FACTORIES:
         raise HTTPException(status_code=400, detail=f"Unknown strategy: {strategy_id}")
-    strategy = STRATEGIES[strategy_id]()
-    engine = BacktestEngine(initial_capital_usd=initial_capital)
-    df = engine.generate_synthetic_ohlcv(days=days, base_price=base_price)
+    if data_source not in ("synthetic", "market"):
+        raise HTTPException(status_code=400, detail=f"Unknown data_source: {data_source}")
+
+    strategy = STRATEGY_FACTORIES[strategy_id]()
+    engine = BacktestEngine(initial_capital_usd=initial_capital, fee_pct=settings.paper_fee_pct)
+
+    if data_source == "market":
+        from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer
+
+        cg = CoinGeckoMCPServer(api_key=settings.coingecko_api_key)
+        history = await cg.fetch_market_history(coin_id=coin_id, days=days)
+        df = engine.market_prices_to_ohlcv(history.get("prices", []))
+    else:
+        df = engine.generate_synthetic_ohlcv(days=days, base_price=base_price)
+
     try:
-        return engine.run_backtest(strategy, df)
+        result = engine.run_backtest(strategy, df)
     except Exception as e:
         logger.error(f"Backtest failed: {e}")
         raise HTTPException(status_code=500, detail="Backtest execution failed")
+
+    result["data_source"] = data_source
+    result["coin_id"] = coin_id if data_source == "market" else None
+    result["min_notional_usd"] = settings.paper_min_notional_usd
+    result["min_notional_note"] = (
+        f"Live Binance spot rejects orders below ${settings.paper_min_notional_usd:.2f} — "
+        "backtest trades under this would not fill on a real account."
+    )
+    return result

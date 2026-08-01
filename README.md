@@ -1,13 +1,28 @@
 # Crypto Pulse 2026: Sovereign Agentic AI Trading Engine
 
-An autonomous, self-correcting cryptocurrency trading system and market intelligence platform. Combines **Multi-Agent A2A Swarms (LangGraph)**, **Vector RAG Knowledge**, **DuckDuckGo (`ddgs`) Web Search RAG**, **Model Context Protocol (MCP)** microservices, **Hummingbot Micro-Arbitrage**, **Triangular Arbitrage Strategy**, **Whop Subscription Monetization**, **BYOK Encrypted Key Vault**, and an **Astro v7 + React Frontend**.
+An autonomous, self-correcting cryptocurrency trading system and market intelligence platform. Combines **Multi-Agent A2A Swarms (LangGraph)**, **Vector RAG Knowledge**, **DuckDuckGo (`ddgs`) Web Search RAG**, **Model Context Protocol (MCP)** microservices, **Hummingbot Micro-Arbitrage**, **Triangular Arbitrage Strategy**, **Whop Subscription Monetization**, **BYOK Encrypted Key Vault**, an **Isolated Paper Lab**, and an **Astro v7 + React Frontend** with **light/dark theming**.
+
+> 🧪 **New:** A zero-risk **Paper Lab** turns your dust balance into a strategy-testing sandbox — practice on $2.77 with real CoinGecko data, hunt for an edge, and never risk a cent. → [docs/PAPER_LAB.md](docs/PAPER_LAB.md)
+
+---
+
+## 🧩 Feature Overview
+
+| Area | Features |
+|---|---|
+| 🤖 **Agentic Trading** | 5-node A2A LangGraph swarm, GetRegime gatekeeping, deterministic `RiskVerifier` |
+| 📡 **Market Intel** | CoinGecko + CoinGlass MCP, real-time OHLC, funding rates, open interest |
+| 🧪 **Paper Lab** | Isolated $2.77 sandbox · hunting mode · backtest hunt (synthetic + market) |
+| 💳 **Monetization** | Whop 3-tier subscriptions (Free / $19 / $49), membership webhooks |
+| 🔐 **Security** | BYOK AES-256-GCM vault, nginx `X-API-Key` auth, key isolation |
+| 🎨 **Frontend** | Astro v7 + React, **light/dark theme toggle**, glassmorphism UI |
 
 ---
 
 ## Architecture Overview
 
 ```
-Layer 8: Astro v7 + React Frontend (Nginx, localStorage, Dark Theme)
+Layer 8: Astro v7 + React Frontend (Nginx, localStorage, Dark/Light Theme Toggle)
 Layer 7: Whop Payment Gateway (Subscriptions, Webhooks, Membership API)
 Layer 6: Hummingbot Micro-Arbitrage Engine (Triangular Arb, V2 Quickstart)
 Layer 5: FastAPI REST & SSE Streaming Layer
@@ -16,6 +31,8 @@ Layer 3: A2A Trading Swarm (5-Node LangGraph Pipeline)
 Layer 2: MCP Server Microservices (CoinGecko, CoinGlass, Regime, Binance)
 Layer 1: Multi-Provider LLM Router (Groq, OpenAI, Anthropic, OpenRouter, Ollama)
 ```
+
+> 🧪 The **Paper Lab** runs alongside the swarm as a fully isolated sandbox — it reads CoinGecko, writes to a JSON wallet, and can never reach the live trading pipeline.
 
 ---
 
@@ -37,9 +54,9 @@ Layer 1: Multi-Provider LLM Router (Groq, OpenAI, Anthropic, OpenRouter, Ollama)
 
 8. **5-Node Swarm Graph (LangGraph)**: Automated pre-trade gatekeeping via `GetRegime` market intelligence. Deterministic mathematical risk verification.
 
----
+9. **🧪 Isolated Paper Lab**: A virtual $2.77 wallet in **hunting mode** — practice trading under the $5 Binance floor with live CoinGecko data, three strategies (MA Crossover, MACD, RSI), and a **Backtest Hunt** that compares synthetic vs real market OHLC. Zero risk, hard isolation from the live pipeline.
 
-## Quickstart
+10. **🌗 Light / Dark Theme Toggle**: Runtime theme switching across the entire app, persisted in `localStorage` with a zero-flash inline script and full Tailwind v4 token theming.
 
 ### 1. Docker Production Deployment
 
@@ -114,9 +131,13 @@ cd frontend && npx astro check
 ## Documentation Index
 
 - 📄 [ARCHITECTURE.md](ARCHITECTURE.md): Full technical architecture, swarm graph topology, Hummingbot arb engine, and data flow.
-- 📡 [API_DOCUMENTATION.md](API_DOCUMENTATION.md): Complete API reference — market, arbitrage, whop, bot, and chat endpoints.
+- 📡 [API_DOCUMENTATION.md](API_DOCUMENTATION.md): Complete API reference — market, arbitrage, whop, bot, lab, and chat endpoints.
 - ⚙️ [DEPLOYMENT.md](DEPLOYMENT.md): Docker Compose deployment, environment config, and operations guide.
 - 🔬 [RESEARCH_AND_OPERATIONS.md](RESEARCH_AND_OPERATIONS.md): GetRegime, CoinGecko, Binance, and triangular arb research.
+- 🧪 [docs/PAPER_LAB.md](docs/PAPER_LAB.md): The isolated zero-risk Paper Lab — virtual $2.77 wallet, hunting mode, backtest hunt, and theme toggle.
+- ✨ [docs/FEATURES.md](docs/FEATURES.md): Complete feature catalogue with architecture diagrams and usage guides.
+
+> 📚 Full deep-dive docs live in [`docs/`](docs/) — see the [index](docs/README.md).
 
 ---
 
