@@ -607,18 +607,19 @@ async def control_arbitrage_bot(body: BotControlInput):
         raise HTTPException(status_code=400, detail="Action must be 'start' or 'stop'")
 
     mqtt = get_mqtt_client()
-    ok = mqtt.publish_command(body.action, body.strategy_name)
+    result = await mqtt.send_command(body.action, strategy_name=body.strategy_name)
 
+    ok = result.get("ok", False)
     if not ok:
-        logger.warning(f"MQTT publish returned False — broker may be unavailable")
+        logger.warning(f"MQTT command returned failure: {result.get('msg')}")
 
-    logger.info(f"Arbitrage control: {body.action} for {body.strategy_name} (mqtt_ok={ok})")
+    logger.info(f"Arbitrage control: {body.action} for {body.strategy_name} (ok={ok}, msg={result.get('msg')})")
     return {
         "status": "SUCCESS" if ok else "DEGRADED",
         "action": body.action,
         "strategy": body.strategy_name,
         "mqtt_published": ok,
-        "message": f"Arbitrage engine {body.action} command published.",
+        "message": result.get("msg") or f"Arbitrage engine {body.action} command published.",
     }
 
 
@@ -639,43 +640,64 @@ V2_STRATEGIES = {
         "exchange": "binance_paper_trade",
         "trading_pair": "ETH-USDT",
         "side": "sell",
-        "total_amount": 0.1,
-        "execution_interval": 10,
-        "num_slices": 10,
-        "order_fee": 0.001,
+        "total_quantity": 0.1,
+        "slices": 10,
+        "interval_seconds": 10,
     },
     "DataDrivenDMan": {
         "exchange": "binance_paper_trade",
         "trading_pair": "ETH-USDT",
-        "bid_spread_pct": 0.005,
-        "ask_spread_pct": 0.005,
         "order_amount": 0.01,
-        "order_book_depth": 10,
-        "reference_price_type": "mid_price",
+        "base_spread": 0.003,
+        "imbalance_threshold": 0.2,
     },
     "XAMM": {
-        "exchange": "binance_paper_trade",
+        "primary_exchange": "binance_paper_trade",
+        "secondary_exchange": "kucoin_paper_trade",
         "trading_pair": "ETH-USDT",
-        "bid_spread_pct": 0.005,
-        "ask_spread_pct": 0.005,
         "order_amount": 0.01,
+        "min_spread": 0.002,
+        "skew_threshold": 0.001,
     },
     "AroonStrategy": {
         "exchange": "binance_paper_trade",
         "trading_pair": "ETH-USDT",
         "order_amount": 0.01,
         "aroon_period": 25,
-        "aroon_threshold": 70,
+        "threshold": 70,
     },
-    "CandleSignal": {
+    "CandleSignalStrategy": {
         "exchange": "binance_paper_trade",
         "trading_pair": "ETH-USDT",
         "order_amount": 0.01,
-        "lookback_periods": 10,
+        "lookback_candles": 10,
+        "bull_threshold": 0.02,
+        "bear_threshold": 0.02,
+    },
+    "GridTrader": {
+        "exchange": "binance_paper_trade",
+        "trading_pair": "ETH-USDT",
+        "grid_levels": 5,
+        "grid_spread_pct": 0.01,
+        "order_per_grid": 0.01,
     },
 }
 
-V1_STRATEGIES = ["SmallBudgetTriangularArb", "FundingRateArb", "CrossExchangeArb", "GridTrader"]
+V1_STRATEGIES = ["SmallBudgetTriangularArb", "FundingRateArb", "CrossExchangeArb"]
+
+# Map frontend/API strategy name -> actual script file stem in hummingbot_scripts/.
+STRATEGY_SCRIPTS = {
+    "CLOBMarketMaking": "CLOBMarketMaking",
+    "TWAPExecution": "TWAPExecution",
+    "DataDrivenDMan": "DataDrivenDMan",
+    "XAMM": "XAMM",
+    "AroonStrategy": "AroonStrategy",
+    "CandleSignal": "CandleSignalStrategy",
+    "SmallBudgetTriangularArb": "SmallBudgetTriangularArb",
+    "FundingRateArb": "FundingRateArb",
+    "CrossExchangeArb": "CrossExchangeArb",
+    "GridTrader": "GridTrader",
+}
 
 SCRIPT_CONF_DIR = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "scripts")
 SCRIPTS_DIR = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_scripts")
@@ -684,61 +706,107 @@ SCRIPTS_DIR = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_scripts"
 @router.post("/market/arbitrage/strategy")
 async def switch_strategy(body: StrategySwitchInput):
     """Switch the active Hummingbot V2 strategy and restart via MQTT."""
+    # Normalize frontend/API names to canonical V2_STRATEGIES keys (e.g. CandleSignal -> CandleSignalStrategy).
+    strategy_name = STRATEGY_SCRIPTS.get(body.strategy_name, body.strategy_name)
     all_valid = V1_STRATEGIES + list(V2_STRATEGIES.keys())
-    if body.strategy_name not in all_valid:
+    if strategy_name not in all_valid:
         raise HTTPException(status_code=400, detail=f"Invalid strategy. Choose from: {', '.join(all_valid)}")
+
+    script_stem = STRATEGY_SCRIPTS.get(strategy_name, strategy_name)
+    script_file = f"{script_stem}.py"
+    conf_file = f"{script_stem.lower()}.yml"
 
     os.makedirs(SCRIPTS_DIR, exist_ok=True)
     os.makedirs(SCRIPT_CONF_DIR, exist_ok=True)
 
     active_cfg_path = os.path.join(SCRIPTS_DIR, "active_strategy.yml")
     with open(active_cfg_path, "w") as f:
-        yaml.dump({"script_file_name": f"{body.strategy_name}.py"}, f, default_flow_style=False)
+        yaml.dump({"script_file_name": script_file}, f, default_flow_style=False)
 
-    if body.strategy_name in V2_STRATEGIES:
-        cfg_path = os.path.join(SCRIPT_CONF_DIR, f"{body.strategy_name.lower()}.yml")
-        with open(cfg_path, "w") as f:
-            yaml.dump({
-                "script_file_name": f"{body.strategy_name}.py",
-                **V2_STRATEGIES[body.strategy_name],
-            }, f, default_flow_style=False)
+    cfg_path = os.path.join(SCRIPT_CONF_DIR, conf_file)
+    with open(cfg_path, "w") as f:
+        config_data = {"script_file_name": script_file}
+        if strategy_name in V2_STRATEGIES:
+            config_data.update(V2_STRATEGIES[strategy_name])
+        yaml.dump(config_data, f, default_flow_style=False)
 
-    # Stop current strategy, then start new one
+    # Stop current strategy, then start new one via the MQTT bridge RPC.
     mqtt = get_mqtt_client()
-    mqtt.publish_command("stop", body.strategy_name)
-    await asyncio.sleep(1)
-    mqtt.publish_command("start", body.strategy_name)
+    stop_res = await mqtt.send_command("stop", strategy_name=strategy_name, timeout=30)
+    await asyncio.sleep(2)
+    start_res = await mqtt.send_command("start", strategy_name=strategy_name,
+                                        conf=conf_file, timeout=90)
 
-    logger.info(f"Switched active strategy to {body.strategy_name}")
+    # The fork's start bridge returns 200 even when the strategy fails to load
+    # (start_check swallows errors), so verify via a follow-up status command.
+    ok = False
+    detail = start_res.get("msg") or stop_res.get("msg") or ""
+    await asyncio.sleep(3)
+    status_res = await mqtt.send_command("status", strategy_name=strategy_name, timeout=30)
+    status_ok = status_res.get("ok", False)
+    running_msg = (status_res.get("msg") or "").strip()
+    if status_ok:
+        ok = True
+    else:
+        detail = running_msg or detail or "Strategy did not start (no strategy is running)."
+        logger.warning(f"Strategy {strategy_name} reported success but status check failed: {running_msg}")
+    logger.info(f"Switched active strategy to {strategy_name} "
+                f"(stop_status={stop_res.get('status')}, start_status={start_res.get('status')}, "
+                f"verify_status={status_res.get('status')})")
     return {
-        "status": "SUCCESS",
-        "strategy": body.strategy_name,
-        "message": f"Switched to {body.strategy_name}. Restarting...",
+        "status": "SUCCESS" if ok else "FAILED",
+        "strategy": strategy_name,
+        "message": f"Switched to {strategy_name}." if ok else f"Failed to start {strategy_name}.",
+        "detail": detail[:500] if detail else None,
     }
 
 
-@router.get("/market/arbitrage/status")
-async def get_arbitrage_status():
-    """Returns exchange connection status, saved keys, and live balances."""
-    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
-    connected_exchanges = []
-    if os.path.isdir(conf_dir):
-        for fname in os.listdir(conf_dir):
-            if fname.endswith("_api_keys.yml"):
-                exch = fname.replace("_api_keys.yml", "")
-                connected_exchanges.append(exch)
+_MQTT_STATUS_CACHE: dict = {}
 
-    vault = _get_vault()
-    vault_has_keys = vault.has_user("default")
-    saved_creds = vault.get_user_credentials("default") if vault_has_keys else None
 
-    balances = {}
-    status = "disconnected"
-    active_exchange = None
+async def _mqtt_running_check() -> bool:
+    """Query the MQTT status bridge, caching the result briefly so the
+    status endpoint isn't blocked on a full round-trip on every poll."""
+    now = time.time()
+    cached = _MQTT_STATUS_CACHE.get("running")
+    if cached and (now - cached[0]) < 8:
+        return cached[1]
+    try:
+        mqtt = get_mqtt_client()
+        mqtt_status = await mqtt.send_command("status", strategy_name="", timeout=8)
+        result = bool(mqtt_status.get("ok", False))
+        _MQTT_STATUS_CACHE["running"] = (time.time(), result)
+        return result
+    except Exception as e:
+        logger.warning(f"MQTT status check failed: {e}")
+        return False
 
-    for exch in connected_exchanges:
-        active_exchange = exch
-        status = "connected"
+
+_BALANCE_CACHE: dict = {}
+_BALANCE_CACHE_TTL = 30.0
+
+
+async def _fetch_exchange_balances(conf_dir: str, exchanges: list) -> tuple[dict, str]:
+    """Fetch live balances from all connected exchanges.
+
+    Runs the per-exchange calls concurrently and caches the result for
+    ``_BALANCE_CACHE_TTL`` seconds so the frequently-polled status endpoint
+    doesn't hit external exchange APIs on every request.
+    """
+    cache_key = ",".join(sorted(exchanges))
+    now = time.time()
+    cached = _BALANCE_CACHE.get(cache_key)
+    if cached and (now - cached[0]) < _BALANCE_CACHE_TTL:
+        return cached[1], "connected" if cached[1] else "disconnected"
+
+    if not exchanges:
+        return {}, "disconnected"
+
+    import hashlib, hmac, base64
+
+    async def fetch_one(exch: str) -> tuple[dict, bool]:
+        balances: dict = {}
+        ok = False
         yml_path = os.path.join(conf_dir, f"{exch}_api_keys.yml")
         try:
             with open(yml_path) as f:
@@ -747,19 +815,17 @@ async def get_arbitrage_status():
             secret = try_decrypt_secret_value(cfg.get(f"{exch}_api_secret", "") or "")
             passphrase = try_decrypt_secret_value(cfg.get(f"{exch}_passphrase") or "") if cfg.get(f"{exch}_passphrase") else None
 
-            import hashlib, hmac, time
-
             if exch == "binance":
                 ts = int(time.time() * 1000)
                 query = f"timestamp={ts}"
                 sig = hmac.new(secret.encode(), query.encode(), hashlib.sha256).hexdigest()
                 url = f"https://api.binance.com/api/v3/account?{query}&signature={sig}"
                 headers = {"X-MBX-APIKEY": key}
-                async with httpx.AsyncClient(timeout=10) as c:
+                async with httpx.AsyncClient(timeout=6) as c:
                     r = await c.get(url, headers=headers)
                 if r.status_code == 200:
                     data = r.json()
-                    status = "connected"
+                    ok = True
                     for bal in data.get("balances", []):
                         free = float(bal["free"])
                         locked = float(bal["locked"])
@@ -777,10 +843,11 @@ async def get_arbitrage_status():
                     "OK-ACCESS-KEY": key, "OK-ACCESS-SIGN": sig,
                     "OK-ACCESS-TIMESTAMP": ts, "OK-ACCESS-PASSPHRASE": passphrase or "",
                 }
-                async with httpx.AsyncClient(timeout=10) as c:
+                async with httpx.AsyncClient(timeout=6) as c:
                     r = await c.get(f"https://www.okx.com{path}", headers=headers)
                 if r.status_code == 200:
                     data = r.json()
+                    ok = True
                     for bal in data.get("data", [{}])[0].get("details", []):
                         total = float(bal.get("eq", 0))
                         if total > 0:
@@ -794,10 +861,11 @@ async def get_arbitrage_status():
                     "X-BAPI-API-KEY": key, "X-BAPI-TIMESTAMP": ts,
                     "X-BAPI-SIGN": sig, "X-BAPI-RECV-WINDOW": "5000",
                 }
-                async with httpx.AsyncClient(timeout=10) as c:
+                async with httpx.AsyncClient(timeout=6) as c:
                     r = await c.get("https://api.bybit.com/v5/account/wallet-balance", headers=headers)
                 if r.status_code == 200:
                     data = r.json()
+                    ok = True
                     for item in data.get("result", {}).get("list", []):
                         for coin in item.get("coin", []):
                             total = float(coin.get("walletBalance", 0))
@@ -806,6 +874,40 @@ async def get_arbitrage_status():
 
         except Exception as e:
             logger.warning(f"Could not fetch live balances for {exch}: {e}")
+        return balances, ok
+
+    results = await asyncio.gather(*(fetch_one(exch) for exch in exchanges), return_exceptions=True)
+    merged: dict = {}
+    any_ok = False
+    for res in results:
+        if isinstance(res, Exception):
+            logger.warning(f"Exchange balance fetch failed: {res}")
+            continue
+        balances, ok = res
+        any_ok = any_ok or ok
+        merged.update(balances)
+
+    _BALANCE_CACHE[cache_key] = (now, merged)
+    return merged, "connected" if any_ok else "disconnected"
+
+
+@router.get("/market/arbitrage/status")
+async def get_arbitrage_status():
+    """Returns exchange connection status, saved keys, and live balances."""
+    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
+    connected_exchanges = []
+    if os.path.isdir(conf_dir):
+        for fname in os.listdir(conf_dir):
+            if fname.endswith("_api_keys.yml"):
+                exch = fname.replace("_api_keys.yml", "")
+                connected_exchanges.append(exch)
+
+    vault = _get_vault()
+    vault_has_keys = vault.has_user("default")
+    saved_creds = vault.get_user_credentials("default") if vault_has_keys else None
+
+    balances, status = await _fetch_exchange_balances(conf_dir, connected_exchanges)
+    active_exchange = connected_exchanges[0] if connected_exchanges else None
 
     active_strategy = None
     active_cfg_path = os.path.join(SCRIPTS_DIR, "active_strategy.yml")
@@ -821,14 +923,21 @@ async def get_arbitrage_status():
     # Detect the live Hummingbot strategy from its log file, and whether it is
     # running, via the Docker Engine API socket (no docker CLI needed).
     running = False
+    container_running = False
     try:
         transport = httpx.HTTPTransport(uds="/var/run/docker.sock")
         with httpx.Client(transport=transport, timeout=3) as c:
             r = c.get("http://docker/containers/crypto-pulse-hummingbot/json")
             if r.status_code == 200:
-                running = bool(r.json().get("State", {}).get("Running"))
+                container_running = bool(r.json().get("State", {}).get("Running"))
     except Exception as e:
         logger.warning(f"Docker socket unavailable, falling back to log check: {e}")
+
+    # Authoritative running check: query the MQTT status bridge. It returns
+    # ERROR ("No strategy is currently running!") when no strategy is active.
+    running = None
+    if container_running:
+        running = await _mqtt_running_check()
 
     hb_logs_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_logs")
     try:
@@ -843,7 +952,7 @@ async def get_arbitrage_status():
             if candidates:
                 latest = max(candidates, key=lambda c: c[0])
                 mtime, fname, _ = latest
-                if not running:
+                if running is None:
                     running = (now - mtime) < 90
                 stem = fname[len("logs_"):-len(".log")]
                 if stem and stem != "hummingbot":
@@ -859,7 +968,7 @@ async def get_arbitrage_status():
 
     return {
         "status": status,
-        "running": running,
+        "running": bool(running),
         "active_strategy": active_strategy,
         "active_exchange": active_exchange,
         "connected_exchanges": connected_exchanges,

@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { TrendingUp, ArrowLeftRight, Grid3X3, ExternalLink, Activity } from 'lucide-react';
+import { api, ApiError } from '../../lib/api';
 
 export const FundingRateArbWidget: React.FC = () => {
   const [fundingRates, setFundingRates] = useState<any[]>([]);
   const [activating, setActivating] = useState(false);
   const [actMsg, setActMsg] = useState('');
   useEffect(() => {
-    fetch('/api/v1/market/funding-rates?symbol=BTC')
-      .then(r => r.json())
+    api.fundingRates('BTC')
       .then(d => setFundingRates(d.funding_rates || []))
       .catch(() => {});
   }, []);
@@ -15,15 +15,13 @@ export const FundingRateArbWidget: React.FC = () => {
   const activate = async () => {
     setActivating(true); setActMsg('');
     try {
-      const r = await fetch('/api/v1/market/arbitrage/strategy', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ strategy_name: 'FundingRateArb' }),
-      });
-      const d = await r.json();
+      const d = await api.switchStrategy('FundingRateArb');
       setActMsg(d.status === 'SUCCESS' ? 'Activated!' : d.detail || 'Failed');
-    } catch { setActMsg('Server error'); }
+    } catch (e) {
+      setActMsg(e instanceof ApiError ? e.message : 'Server error');
+    }
     setActivating(false);
-    setTimeout(() => setActMsg(''), 3000);
+    setTimeout(() => setActMsg(''), 5000);
   };
 
   return (
@@ -68,8 +66,7 @@ export const CrossExchangeArbWidget: React.FC = () => {
   const [activating, setActivating] = useState(false);
   const [actMsg, setActMsg] = useState('');
   useEffect(() => {
-    fetch('/api/v1/market/arbitrage/status')
-      .then(r => r.json())
+    api.arbitrageStatus()
       .then(setStatus)
       .catch(() => {});
   }, []);
@@ -79,15 +76,13 @@ export const CrossExchangeArbWidget: React.FC = () => {
   const activate = async () => {
     setActivating(true); setActMsg('');
     try {
-      const r = await fetch('/api/v1/market/arbitrage/strategy', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ strategy_name: 'CrossExchangeArb' }),
-      });
-      const d = await r.json();
+      const d = await api.switchStrategy('CrossExchangeArb');
       setActMsg(d.status === 'SUCCESS' ? 'Activated!' : d.detail || 'Failed');
-    } catch { setActMsg('Server error'); }
+    } catch (e) {
+      setActMsg(e instanceof ApiError ? e.message : 'Server error');
+    }
     setActivating(false);
-    setTimeout(() => setActMsg(''), 3000);
+    setTimeout(() => setActMsg(''), 5000);
   };
 
   return (
@@ -136,15 +131,13 @@ export const GridTraderWidget: React.FC = () => {
   const activate = async () => {
     setActivating(true); setActMsg('');
     try {
-      const r = await fetch('/api/v1/market/arbitrage/strategy', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ strategy_name: 'GridTrader' }),
-      });
-      const d = await r.json();
+      const d = await api.switchStrategy('GridTrader');
       setActMsg(d.status === 'SUCCESS' ? 'Activated!' : d.detail || 'Failed');
-    } catch { setActMsg('Server error'); }
+    } catch (e) {
+      setActMsg(e instanceof ApiError ? e.message : 'Server error');
+    }
     setActivating(false);
-    setTimeout(() => setActMsg(''), 3000);
+    setTimeout(() => setActMsg(''), 5000);
   };
   return (
     <div className="glass-card rounded-2xl p-6 border border-emerald-500/20">

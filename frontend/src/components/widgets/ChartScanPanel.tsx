@@ -17,7 +17,7 @@ export function ChartScanPanel({ coinId }: { coinId: string }) {
 
   const coinName = WATCHLIST.find((c) => c.id === coinId)?.name || coinId;
 
-  const runScan = async (payload: { coin?: string; image_base64?: string; image_mime?: string }) => {
+  const runScan = async (payload: { coin?: string; days?: number; image_base64?: string; image_mime?: string }) => {
     if (loading) return;
     setLoading(true);
     setError('');

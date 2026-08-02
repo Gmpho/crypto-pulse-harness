@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { api, ApiError } from '../../lib/api';
 
 const STRATEGIES = [
   { value: 'SmallBudgetTriangularArb', label: 'Triangular Arbitrage' },
@@ -13,6 +14,14 @@ const STRATEGIES = [
   { value: 'CandleSignal', label: 'Candle Signal' },
 ];
 
+// Map canonical API strategy names (e.g. CandleSignalStrategy) back to the dropdown value.
+const toDropdownValue = (name: string): string => {
+  const match = STRATEGIES.find((s) => s.value === name);
+  if (match) return name;
+  if (name === 'CandleSignalStrategy') return 'CandleSignal';
+  return name;
+};
+
 export const NativeArbControl: React.FC = () => {
   const [running, setRunning] = useState<boolean>(false);
   const [profitThreshold, setProfitThreshold] = useState<number>(0.15);
@@ -24,19 +33,17 @@ export const NativeArbControl: React.FC = () => {
   });
   const [loading, setLoading] = useState<boolean>(false);
   const [switchMsg, setSwitchMsg] = useState<string>('');
+  const [switchStatus, setSwitchStatus] = useState<'info' | 'success' | 'error'>('info');
   const [initialLoad, setInitialLoad] = useState<boolean>(true);
 
   const fetchStatus = async () => {
     try {
-      const res = await fetch('/api/v1/market/arbitrage/status');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.active_strategy) {
-          setStrategy(data.active_strategy);
-        }
-        if (typeof data.running === 'boolean') {
-          setRunning(data.running);
-        }
+      const data = await api.arbitrageStatus();
+      if (data.active_strategy) {
+        setStrategy(toDropdownValue(data.active_strategy));
+      }
+      if (typeof data.running === 'boolean') {
+        setRunning(data.running);
       }
     } catch (e) {
       // Keep existing state on fetch error
@@ -47,36 +54,33 @@ export const NativeArbControl: React.FC = () => {
 
   const handleStrategySwitch = async (name: string) => {
     setSwitchMsg('');
+    setSwitchStatus('info');
     try {
-      const res = await fetch('/api/v1/market/arbitrage/strategy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ strategy_name: name }),
-      });
-      const data = await res.json();
-      if (res.ok && data.status === 'SUCCESS') {
+      const data = await api.switchStrategy(name);
+      if (data.status === 'SUCCESS') {
         setStrategy(name);
         setSwitchMsg(`Switched to ${name}`);
+        setSwitchStatus('success');
       } else {
         setSwitchMsg(`Failed: ${data.detail || 'unknown error'}`);
+        setSwitchStatus('error');
       }
-    } catch {
-      setSwitchMsg('Failed to reach server');
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.message : 'Failed to reach server';
+      setSwitchMsg(msg);
+      setSwitchStatus('error');
     }
-    setTimeout(() => setSwitchMsg(''), 4000);
+    setTimeout(() => setSwitchMsg(''), 6000);
   };
 
   const fetchSummary = async () => {
     try {
-      const res = await fetch('/api/v1/market/arbitrage/history-summary');
-      if (res.ok) {
-        const data = await res.json();
-        setSummary({
-          total_executed_loops: data.total_executed_loops || 0,
-          accumulated_net_gains_usd: data.accumulated_net_gains_usd || 0.0,
-          recent_events: data.recent_events || [],
-        });
-      }
+      const data = await api.arbitrageHistory();
+      setSummary({
+        total_executed_loops: data.total_executed_loops || 0,
+        accumulated_net_gains_usd: data.accumulated_net_gains_usd || 0.0,
+        recent_events: data.recent_events || [],
+      });
     } catch (e) {
       // Keep existing state on transient fetch error
     }
@@ -91,19 +95,21 @@ export const NativeArbControl: React.FC = () => {
 
   const handleToggle = async (action: 'start' | 'stop') => {
     setLoading(true);
+    setSwitchMsg('');
+    setSwitchStatus('info');
     try {
-      const res = await fetch('/api/v1/market/arbitrage/control', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, strategy_name: strategy }),
-      });
-      if (res.ok) {
-        setRunning(action === 'start');
-      }
+      const data = await api.arbitrageControl(action, strategy);
+      const ok = data.status === 'SUCCESS';
+      setRunning(action === 'start' && ok);
+      setSwitchMsg(data.message || `${action === 'start' ? 'Start' : 'Stop'} command published`);
+      setSwitchStatus(ok ? 'success' : 'error');
     } catch (e) {
-      setRunning(action === 'start');
+      const msg = e instanceof ApiError ? e.message : 'Failed to reach server';
+      setSwitchMsg(msg);
+      setSwitchStatus('error');
     } finally {
       setLoading(false);
+      setTimeout(() => setSwitchMsg(''), 6000);
     }
   };
 
@@ -178,7 +184,18 @@ export const NativeArbControl: React.FC = () => {
             ))}
           </select>
           {switchMsg && (
-            <span className="text-[10px] text-crypto-cyan font-mono whitespace-nowrap">{switchMsg}</span>
+            <span
+              className={`text-[10px] font-mono whitespace-nowrap max-w-[200px] truncate ${
+                switchStatus === 'success'
+                  ? 'text-crypto-green'
+                  : switchStatus === 'error'
+                    ? 'text-rose-400'
+                    : 'text-crypto-cyan'
+              }`}
+              title={switchMsg}
+            >
+              {switchMsg}
+            </span>
           )}
         </div>
       </div>

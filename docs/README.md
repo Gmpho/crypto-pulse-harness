@@ -29,6 +29,7 @@ flowchart LR
 | 🔬 [RESEARCH_AND_OPERATIONS.md](../RESEARCH_AND_OPERATIONS.md) | GetRegime / CoinGecko / Binance research, CLI commands |
 | 🔄 [REDIS_EVENT_STREAM.md](REDIS_EVENT_STREAM.md) | Redis-backed event streaming internals |
 | 📐 [CRYPTOPULSE_SPECIFICATION.md](CRYPTOPULSE_SPECIFICATION.md) | Full platform specification |
+| 📊 [STRATEGIES/](STRATEGIES/README.md) | All 10 Hummingbot trading strategies, documented |
 
 ---
 

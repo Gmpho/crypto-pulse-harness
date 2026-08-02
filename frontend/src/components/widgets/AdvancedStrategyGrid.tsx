@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BookOpen, Clock, BarChart3, ArrowLeftRight, TrendingUp, CandlestickChart, Activity } from 'lucide-react';
+import { api, ApiError } from '../../lib/api';
 
 const strategies = [
   {
@@ -10,7 +11,6 @@ const strategies = [
     color: 'text-crypto-purple',
     border: 'border-crypto-purple/20',
     bg: 'bg-crypto-purple/10',
-    status: 'not-deployed' as const,
   },
   {
     id: 'TWAPExecution',
@@ -20,7 +20,6 @@ const strategies = [
     color: 'text-crypto-cyan',
     border: 'border-crypto-cyan/20',
     bg: 'bg-crypto-cyan/10',
-    status: 'not-deployed' as const,
   },
   {
     id: 'DataDrivenDMan',
@@ -30,7 +29,6 @@ const strategies = [
     color: 'text-crypto-green',
     border: 'border-crypto-green/20',
     bg: 'bg-crypto-green/10',
-    status: 'not-deployed' as const,
   },
   {
     id: 'XAMM',
@@ -40,7 +38,6 @@ const strategies = [
     color: 'text-crypto-gold',
     border: 'border-crypto-gold/20',
     bg: 'bg-crypto-gold/10',
-    status: 'not-deployed' as const,
   },
   {
     id: 'AroonStrategy',
@@ -50,7 +47,6 @@ const strategies = [
     color: 'text-crypto-red',
     border: 'border-crypto-red/20',
     bg: 'bg-crypto-red/10',
-    status: 'not-deployed' as const,
   },
   {
     id: 'CandleSignal',
@@ -60,30 +56,55 @@ const strategies = [
     color: 'text-crypto-blue',
     border: 'border-crypto-blue/20',
     bg: 'bg-crypto-blue/10',
-    status: 'not-deployed' as const,
   },
 ];
+
+// Map API active_strategy (canonical script name) back to grid ids.
+const activeId = (apiName: string | null): string | null => {
+  if (!apiName) return null;
+  const norm = apiName.replace('_', '').replace('-', '').toLowerCase();
+  const found = strategies.find((s) => s.id.replace('_', '').toLowerCase() === norm);
+  if (found) return found.id;
+  if (norm === 'candlesignalstrategy') return 'CandleSignal';
+  return null;
+};
 
 export function AdvancedStrategyGrid() {
   const [activating, setActivating] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
+  const [running, setRunning] = useState(false);
+  const [active, setActive] = useState<string | null>(null);
+
+  const refreshStatus = async () => {
+    try {
+      const data = await api.arbitrageStatus();
+      setRunning(Boolean(data.running));
+      setActive(activeId(data.active_strategy));
+    } catch {
+      setRunning(false);
+      setActive(null);
+    }
+  };
+
+  useEffect(() => {
+    refreshStatus();
+    const timer = setInterval(refreshStatus, 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   const deploy = async (id: string) => {
     setActivating(id);
     setMessages((prev) => ({ ...prev, [id]: '' }));
     try {
-      const res = await fetch('/api/v1/market/arbitrage/strategy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ strategy_name: id }),
-      });
-      const data = await res.json();
+      const data = await api.switchStrategy(id);
       setMessages((prev) => ({ ...prev, [id]: data.status === 'SUCCESS' ? 'Deployed!' : data.detail || 'Failed' }));
-    } catch {
-      setMessages((prev) => ({ ...prev, [id]: 'Server error' }));
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Server error';
+      setMessages((prev) => ({ ...prev, [id]: msg }));
     }
     setActivating(null);
-    setTimeout(() => setMessages((prev) => ({ ...prev, [id]: '' })), 3000);
+    await refreshStatus();
+    setTimeout(() => setMessages((prev) => ({ ...prev, [id]: '' })), 4000);
   };
 
   return (
@@ -91,6 +112,16 @@ export function AdvancedStrategyGrid() {
       <div className="flex items-center gap-2 mb-2">
         <Activity className="w-5 h-5 text-crypto-purple" />
         <h3 className="text-lg font-bold text-crypto-text">Advanced Strategies</h3>
+        <span
+          className={`ml-auto flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide px-2 py-1 rounded-full border ${
+            running
+              ? 'text-crypto-green border-crypto-green/30 bg-crypto-green/10'
+              : 'text-crypto-muted border-crypto-muted/30 bg-crypto-muted/10'
+          }`}
+        >
+          <span className={`w-1.5 h-1.5 rounded-full ${running ? 'bg-crypto-green animate-pulse' : 'bg-crypto-muted'}`} />
+          {running ? 'Engine Running' : 'Engine Stopped'}
+        </span>
       </div>
       <p className="text-xs text-crypto-muted mb-4">
         Additional Hummingbot strategies — deploy to the arbitrage engine via MQTT
@@ -99,10 +130,26 @@ export function AdvancedStrategyGrid() {
         {strategies.map((s) => {
           const Icon = s.icon;
           const msg = messages[s.id];
+          const isActive = running && active === s.id;
           return (
-            <div key={s.id} className={`glass-card rounded-2xl p-5 border ${s.border} hover:translate-y-[-2px] transition-all duration-300`}>
-              <div className={`w-10 h-10 rounded-xl ${s.bg} flex items-center justify-center mb-3`}>
-                <Icon className={`w-5 h-5 ${s.color}`} />
+            <div
+              key={s.id}
+              className={`glass-card rounded-2xl p-5 border transition-all duration-300 ${
+                isActive
+                  ? 'border-crypto-green/50 shadow-[0_0_20px_rgba(52,211,153,0.15)]'
+                  : `${s.border} hover:translate-y-[-2px]`
+              }`}
+            >
+              <div className="flex items-start justify-between mb-1">
+                <div className={`w-10 h-10 rounded-xl ${s.bg} flex items-center justify-center`}>
+                  <Icon className={`w-5 h-5 ${s.color}`} />
+                </div>
+                {isActive && (
+                  <span className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-crypto-green bg-crypto-green/10 border border-crypto-green/30 rounded-full px-2 py-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-crypto-green animate-pulse" />
+                    Active
+                  </span>
+                )}
               </div>
               <h4 className="text-sm font-bold text-crypto-text mb-1">{s.name}</h4>
               <p className="text-[11px] text-crypto-muted leading-relaxed mb-4 min-h-[2.5rem]">{s.description}</p>

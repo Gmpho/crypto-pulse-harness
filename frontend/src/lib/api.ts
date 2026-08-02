@@ -1,14 +1,78 @@
-const API_BASE = import.meta.env.PUBLIC_API_URL || 'http://localhost:8000';
+// Same-origin by default: requests go through nginx (/api proxy + API key
+// injection) in production, and through the Astro dev server proxy locally.
+// Set PUBLIC_API_URL only if the API is hosted on a different origin.
+const API_BASE = import.meta.env.PUBLIC_API_URL || '';
+
+const DEFAULT_TIMEOUT_MS = 15000;
+const MAX_RETRIES = 2;
+const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+/** Only retry idempotent requests automatically — never POST/PUT/PATCH/DELETE (avoid double-executing trades). */
+const RETRYABLE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export class ApiError extends Error {
+  status?: number;
+  detail?: string;
+
+  constructor(message: string, status?: number, detail?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+/** Fetch with a hard timeout (AbortController) and a small retry/backoff for transient failures. */
+async function fetchWithRetry(path: string, init?: RequestInit): Promise<Response> {
+  const timeoutMs = init?.signal ? DEFAULT_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
+  const method = (init?.method || 'GET').toUpperCase();
+  const retryable = RETRYABLE_METHODS.has(method);
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // Allow callers to combine their own signal with the timeout signal.
+    const signal = init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+    try {
+      const res = await fetch(`${API_BASE}${path}`, { ...init, signal });
+      if (res.ok || !retryable || !RETRYABLE_STATUSES.has(res.status)) {
+        return res;
+      }
+      lastError = new ApiError(`Server returned ${res.status}`, res.status);
+    } catch (err) {
+      if (init?.signal?.aborted) {
+        // Caller intentionally aborted — do not retry.
+        throw err;
+      }
+      const aborted = err instanceof DOMException && err.name === 'AbortError';
+      lastError = aborted
+        ? new ApiError(`Request timed out after ${timeoutMs / 1000}s: ${path}`)
+        : err instanceof Error ? err : new Error(String(err));
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt < MAX_RETRIES && retryable) {
+      await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+    }
+  }
+  throw lastError || new Error('Request failed');
+}
 
 async function fetchJSON<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-    ...init,
-  });
-  if (!res.ok) {
-    throw new Error(`API ${res.status}: ${res.statusText}`);
+  const res = await fetchWithRetry(path, init);
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    // Empty or non-JSON body — keep null.
   }
-  return res.json();
+  if (!res.ok) {
+    const detail = body && typeof body === 'object' && 'detail' in body
+      ? String((body as { detail: unknown }).detail)
+      : undefined;
+    throw new ApiError(`API ${res.status}${detail ? `: ${detail}` : ''}`, res.status, detail);
+  }
+  return body as T;
 }
 
 export type WatchlistCoin = {
