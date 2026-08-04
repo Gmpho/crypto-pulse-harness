@@ -119,6 +119,13 @@ class InMemoryTaskQueue(TaskQueueBackend):
     async def read_events(self, count: int = 10) -> list[StreamEvent]:
         return self._events[-count:]
 
+    async def queue_depth(self) -> dict:
+        return {
+            "critical": len(self._critical),
+            "trading": len(self._trading),
+            "routine": len(self._routine),
+        }
+
     def get_task(self, task_id: str) -> Optional[Task]:
         for q in (self._critical, self._trading, self._routine):
             for t in q:

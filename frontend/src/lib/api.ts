@@ -9,6 +9,38 @@ const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 /** Only retry idempotent requests automatically — never POST/PUT/PATCH/DELETE (avoid double-executing trades). */
 const RETRYABLE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+const USER_TOKEN_KEY = 'crypto_pulse_user_token';
+
+/** Read the cached signed user token from localStorage (never forged by the client). */
+function getUserToken(): string | null {
+  try {
+    return localStorage.getItem(USER_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Mint a signed user token from the backend. Requires nginx-injected X-API-Key. */
+export async function ensureUserToken(): Promise<string> {
+  const cached = getUserToken();
+  if (cached) return cached;
+  const res = await fetch(`${API_BASE}/api/v1/auth/issue-token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user_id: '1', role: 'user' }),
+  });
+  if (!res.ok) {
+    throw new ApiError(`Failed to obtain session token (${res.status})`, res.status);
+  }
+  const data = (await res.json()) as { token: string };
+  try {
+    localStorage.setItem(USER_TOKEN_KEY, data.token);
+  } catch {
+    // ignore storage failures — token still usable for this page load
+  }
+  return data.token;
+}
+
 export class ApiError extends Error {
   status?: number;
   detail?: string;
@@ -27,6 +59,7 @@ async function fetchWithRetry(path: string, init?: RequestInit): Promise<Respons
   const method = (init?.method || 'GET').toUpperCase();
   const retryable = RETRYABLE_METHODS.has(method);
   let lastError: Error | null = null;
+  let tokenMinted = false;
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     const controller = new AbortController();
@@ -34,7 +67,23 @@ async function fetchWithRetry(path: string, init?: RequestInit): Promise<Respons
     // Allow callers to combine their own signal with the timeout signal.
     const signal = init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
     try {
-      const res = await fetch(`${API_BASE}${path}`, { ...init, signal });
+      const headers = new Headers(init?.headers);
+      if (init?.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      if (!headers.has('X-User-Token') && !path.endsWith('/auth/issue-token')) {
+        const cached = getUserToken();
+        if (cached) headers.set('X-User-Token', cached);
+      }
+      const res = await fetch(`${API_BASE}${path}`, { ...init, headers, signal });
+      if (res.status === 401 && !tokenMinted && !path.endsWith('/auth/issue-token')) {
+        // RLS requires a signed token — mint one lazily and retry once.
+        const token = await ensureUserToken();
+        tokenMinted = true;
+        headers.set('X-User-Token', token);
+        lastError = new ApiError(`Server returned ${res.status}`, res.status);
+        continue;
+      }
       if (res.ok || !retryable || !RETRYABLE_STATUSES.has(res.status)) {
         return res;
       }
@@ -232,7 +281,17 @@ export type WhaleTrackerData = {
     signal: string;
   };
   recent_transfers: WhaleTransferData[];
+  tuning?: {
+    min_whale_usd: number;
+    exchange_inflow_weight: number;
+    exchange_outflow_weight: number;
+    wall_support_weight: number;
+    wall_resistance_weight: number;
+    alert_severity_threshold_usd: number;
+  };
 };
+
+export type WhaleAlertData = WhaleTransferData & { severity: string };
 
 export type QueueStatus = {
   critical_depth: number;
@@ -466,6 +525,11 @@ export const api = {
 
   whaleTracker: () => fetchJSON<WhaleTrackerData>('/api/v1/system/whale-tracker'),
   whaleTransfers: (limit = 20) => fetchJSON<{ transfers: WhaleTransferData[]; count: number }>(`/api/v1/system/whale-tracker/transfers?limit=${limit}`),
+  whaleAlerts: (limit = 20) => fetchJSON<{ alerts: WhaleAlertData[]; count: number }>(`/api/v1/system/whale-tracker/alerts?limit=${limit}`),
+  whaleTune: (params: Record<string, number>) => fetchJSON<{ status: string; tuning: WhaleTrackerData['tuning'] }>('/api/v1/system/whale-tracker/tune', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  }),
 
   commandQueue: () => fetchJSON<QueueStatus>('/api/v1/system/command-queue'),
   enqueueTask: (handler: string, priority = 'routine', payload = {}) =>

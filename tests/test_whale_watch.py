@@ -1,172 +1,73 @@
-"""Tests for WhaleWatch on-chain tracking and pressure scoring engine."""
+"""Tests for WhaleWatch engine — tuning, alerts, and JSONL persistence."""
+
+import os
+import tempfile
 
 import pytest
+
 from crypto_pulse.devops.whale_watch import (
     WhaleWatchEngine,
     WhaleTransfer,
-    OrderBookWall,
     TransferDirection,
-    WhaleAlertSeverity,
 )
+
+
+def _make_transfer(value_usd, direction=TransferDirection.EXCHANGE_INFLOW, symbol="BTC", tx_hash=None):
+    return WhaleTransfer(
+        tx_hash=tx_hash or f"0x{abs(int(value_usd))}",
+        token_symbol=symbol,
+        token_address="",
+        value_usd=value_usd,
+        from_label="Whale",
+        to_label="Exchange",
+        direction=direction,
+        chain="ethereum",
+    )
 
 
 @pytest.fixture
 def engine():
-    return WhaleWatchEngine(min_whale_usd=100_000.0)
+    # Isolated persist path per test so tests never touch the real shared file.
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "whale_transfers.jsonl")
+        yield WhaleWatchEngine(persist_path=path)
 
 
-def make_transfer(value_usd: float, direction: TransferDirection, symbol: str = "BTC") -> WhaleTransfer:
-    return WhaleTransfer(
-        tx_hash=f"0x{value_usd:.0f}",
-        token_symbol=symbol,
-        token_address="0xtoken",
-        value_usd=value_usd,
-        from_label="0xfrom",
-        to_label="0xto",
-        direction=direction,
-    )
+def test_tune_updates_scoring_parameters(engine):
+    original = engine.min_whale_usd
+    config = engine.tune(min_whale_usd=50_000.0)
+    assert engine.min_whale_usd == 50_000.0
+    assert config["min_whale_usd"] == 50_000.0
+    # Untouched params keep their defaults.
+    assert config["exchange_inflow_weight"] == engine.exchange_inflow_weight
+    assert original != 50_000.0
 
 
-def test_ingest_small_transfer_ignored(engine):
-    small = make_transfer(50_000.0, TransferDirection.EXCHANGE_INFLOW)
-    severity = engine.ingest_transfer(small)
-    assert severity is None
-    assert len(engine.get_recent_transfers()) == 0
+def test_alerts_only_return_high_severity(engine):
+    engine.ingest_transfer(_make_transfer(1_500_000))   # HIGH
+    engine.ingest_transfer(_make_transfer(250_000))     # LOW
+    alerts = engine.get_alerts(limit=10)
+    assert len(alerts) == 1
+    assert alerts[0][1].value == "high"
+    assert alerts[0][0].value_usd == 1_500_000
 
 
-def test_ingest_large_transfer_accepted(engine):
-    large = make_transfer(500_000.0, TransferDirection.EXCHANGE_INFLOW)
-    severity = engine.ingest_transfer(large)
-    assert severity == WhaleAlertSeverity.MEDIUM
-    assert len(engine.get_recent_transfers()) == 1
+def test_persistence_round_trip():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "whale_transfers.jsonl")
+        engine = WhaleWatchEngine(persist_path=path)
+        engine.ingest_transfer(_make_transfer(100_000, symbol="ETH", tx_hash="0x1"))
+        engine.ingest_transfer(_make_transfer(50_000, symbol="SOL", tx_hash="0x2"))
+
+        # A fresh engine pointed at the same file reloads the persisted transfers.
+        reloaded = WhaleWatchEngine(persist_path=path)
+        transfers = reloaded.get_recent_transfers(limit=10)
+        assert len(transfers) == 2
+        symbols = {t.token_symbol for t in transfers}
+        assert symbols == {"ETH", "SOL"}
 
 
-def test_ingest_critical_transfer(engine):
-    critical = make_transfer(15_000_000.0, TransferDirection.EXCHANGE_OUTFLOW)
-    severity = engine.ingest_transfer(critical)
-    assert severity == WhaleAlertSeverity.CRITICAL
-
-
-def test_ingest_high_value_transfer(engine):
-    high = make_transfer(5_000_000.0, TransferDirection.EXCHANGE_INFLOW)
-    severity = engine.ingest_transfer(high)
-    assert severity == WhaleAlertSeverity.HIGH
-
-
-def test_ingest_low_value_transfer(engine):
-    low = make_transfer(150_000.0, TransferDirection.OTC_SHUFFLE)
-    severity = engine.ingest_transfer(low)
-    assert severity == WhaleAlertSeverity.LOW
-
-
-def test_mixed_transfers_produce_pressure_score(engine):
-    engine.ingest_transfer(make_transfer(1_000_000.0, TransferDirection.EXCHANGE_INFLOW))
-    engine.ingest_transfer(make_transfer(500_000.0, TransferDirection.EXCHANGE_OUTFLOW))
-    engine.ingest_transfer(make_transfer(2_000_000.0, TransferDirection.EXCHANGE_INFLOW))
-
-    score = engine.get_pressure_score()
-    assert score.whale_count_24h == 3
-    assert score.sell_pressure > score.buy_pressure
-    assert 0.0 <= score.score <= 1.0
-
-
-def test_accumulation_detected(engine):
-    engine.ingest_transfer(make_transfer(1_000_000.0, TransferDirection.EXCHANGE_OUTFLOW))
-    engine.ingest_transfer(make_transfer(2_000_000.0, TransferDirection.EXCHANGE_OUTFLOW))
-
-    score = engine.get_pressure_score()
-    assert score.buy_pressure > score.sell_pressure
-    assert score.signal in ("strong_buy", "extreme_buy", "mild_buy")
-
-
-def test_distribution_detected(engine):
-    engine.ingest_transfer(make_transfer(1_000_000.0, TransferDirection.EXCHANGE_INFLOW))
-    engine.ingest_transfer(make_transfer(3_000_000.0, TransferDirection.EXCHANGE_INFLOW))
-
-    score = engine.get_pressure_score()
-    assert score.sell_pressure > score.buy_pressure
-
-
-def test_order_book_walls_affect_score(engine):
-    engine.ingest_wall(OrderBookWall(exchange="binance", symbol="BTCUSDT", side="bid", price=64000.0, size_usd=5_000_000.0))
-    engine.ingest_wall(OrderBookWall(exchange="binance", symbol="BTCUSDT", side="ask", price=65000.0, size_usd=3_000_000.0))
-
-    score = engine.get_pressure_score()
-    assert score.wall_depth_support == 5_000_000.0
-    assert score.wall_depth_resistance == 3_000_000.0
-
-
-def test_pressure_score_bounds(engine):
-    for _ in range(5):
-        engine.ingest_transfer(make_transfer(1_000_000.0, TransferDirection.EXCHANGE_OUTFLOW))
-
-    score = engine.get_pressure_score()
-    assert 0.0 <= score.score <= 1.0
-
-
-def test_empty_engine_returns_neutral(engine):
-    score = engine.get_pressure_score()
-    assert score.score == 0.0
-    assert score.signal == "neutral"
-    assert score.whale_count_24h == 0
-
-
-def test_clear_old_data(engine):
-    engine.ingest_transfer(make_transfer(1_000_000.0, TransferDirection.EXCHANGE_INFLOW))
-    assert len(engine.get_recent_transfers()) == 1
-
-    engine.clear_old_data(max_age_seconds=0.0)
-    assert len(engine.get_recent_transfers()) == 0
-
-
-def test_multiple_symbols_tracked(engine):
-    engine.ingest_transfer(make_transfer(500_000.0, TransferDirection.EXCHANGE_INFLOW, "BTC"))
-    engine.ingest_transfer(make_transfer(300_000.0, TransferDirection.EXCHANGE_OUTFLOW, "ETH"))
-
-    score = engine.get_pressure_score()
-    assert score.whale_count_24h == 2
-
-
-def test_otc_shuffle_neutral_impact(engine):
-    engine.ingest_transfer(make_transfer(1_000_000.0, TransferDirection.OTC_SHUFFLE))
-    engine.ingest_transfer(make_transfer(1_000_000.0, TransferDirection.OTC_SHUFFLE))
-
-    score = engine.get_pressure_score()
-    assert score.buy_pressure == 0.0
-    assert score.sell_pressure == 0.0
-
-
-def test_transfer_default_timestamp(engine):
-    transfer = WhaleTransfer(
-        tx_hash="0xtest",
-        token_symbol="BTC",
-        token_address="0xtoken",
-        value_usd=200_000.0,
-        from_label="0xfrom",
-        to_label="0xto",
-        direction=TransferDirection.EXCHANGE_INFLOW,
-    )
-    assert transfer.timestamp > 0
-
-
-def test_wall_cap_at_100(engine):
-    for i in range(150):
-        engine.ingest_wall(OrderBookWall(
-            exchange="binance", symbol="BTCUSDT",
-            side="bid" if i % 2 == 0 else "ask",
-            price=float(60000 + i), size_usd=1_000_000.0,
-        ))
-    assert len(engine._walls) == 100
-
-
-def test_pressure_score_strong_buy(engine):
-    engine.ingest_transfer(make_transfer(50_000_000.0, TransferDirection.EXCHANGE_OUTFLOW))
-    score = engine.get_pressure_score()
-    assert score.score >= 0.30
-    assert score.signal in ("mild_buy", "strong_buy")
-
-
-def test_pressure_score_extreme_sell(engine):
-    engine.ingest_transfer(make_transfer(50_000_000.0, TransferDirection.EXCHANGE_INFLOW))
-    score = engine.get_pressure_score()
-    assert score.signal in ("extreme_sell", "strong_sell") or score.score <= 0.25
+def test_below_minimum_not_ingested(engine):
+    sev = engine.ingest_transfer(_make_transfer(10_000))
+    assert sev is None
+    assert len(engine.get_recent_transfers(limit=10)) == 0

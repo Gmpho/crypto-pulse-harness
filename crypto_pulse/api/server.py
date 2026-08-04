@@ -3,7 +3,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from crypto_pulse.api.routes import regime, market, backtest, execution, bot, memory, chat, whop, telegram, system
+from crypto_pulse.api.routes import regime, market, backtest, execution, bot, memory, chat, whop, telegram, system, auth
+from crypto_pulse.api.middleware.rate_limit import RateLimitMiddleware
 from crypto_pulse.config.settings import settings
 from crypto_pulse.mqtt import get_mqtt_client
 
@@ -15,7 +16,14 @@ async def lifespan(app: FastAPI):
     logger.info("Crypto Pulse API server starting…")
     mqtt = get_mqtt_client()
     mqtt.connect()
+    from crypto_pulse.api.routes.system import whale_feed
+    whale_feed.start()
+    from crypto_pulse.services.telegram_service import TelegramPoller
+    telegram_poller = TelegramPoller()
+    telegram_poller.start()
     yield
+    telegram_poller.stop()
+    whale_feed.stop()
     mqtt.disconnect()
     logger.info("Crypto Pulse API server shutting down.")
 
@@ -35,6 +43,14 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+)
+
+# Per-client-IP rate limiting — added last so it runs first (innermost wrapper).
+app.add_middleware(
+    RateLimitMiddleware,
+    enabled=settings.rate_limit_enabled,
+    per_minute=settings.rate_limit_per_minute,
+    burst=settings.rate_limit_burst,
 )
 
 
@@ -65,6 +81,7 @@ app.include_router(execution.router, prefix="/api/v1")
 app.include_router(bot.router, prefix="/api/v1")
 app.include_router(memory.router, prefix="/api/v1")
 app.include_router(telegram.router, prefix="/api/v1")
+app.include_router(auth.router, prefix="/api/v1")
 app.include_router(system.router, prefix="/api/v1")
 app.include_router(chat.router)
 app.include_router(whop.router)

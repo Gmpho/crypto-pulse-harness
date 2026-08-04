@@ -117,8 +117,23 @@ class Settings(BaseSettings):
         default="lab_paper_account.json", description="JSON snapshot path for the paper account"
     )
 
+    # API Rate Limiting
+    rate_limit_enabled: bool = Field(
+        default=True, description="Enable per-client-IP sliding-window rate limiting"
+    )
+    rate_limit_per_minute: int = Field(
+        default=300, description="Max requests per client IP per minute (sliding window)"
+    )
+    rate_limit_burst: int = Field(
+        default=20, description="Burst allowance (requests in quick succession before strict window applies)"
+    )
+
     # Whop Integration
     whop_webhook_secret: str = Field(default="", description="Whop webhook signing secret")
+
+    # Telegram Integration (create a bot via @BotFather, then set the token here)
+    telegram_bot_token: str = Field(default="", description="Telegram Bot API token from @BotFather")
+    telegram_bot_username: str = Field(default="CryptoPulseBot", description="Telegram bot username (no @)")
 
     model_config = ConfigDict(
         env_file=".env",

@@ -21,7 +21,7 @@ COPY --from=builder /install /usr/local
 COPY --chown=appuser:appgroup crypto_pulse/ crypto_pulse/
 COPY --chown=appuser:appgroup SKILL.md README.md ./
 
-RUN mkdir -p logs && chown -R appuser:appgroup logs /app
+RUN mkdir -p logs data && chown -R appuser:appgroup logs data /app
 
 USER 1001
 

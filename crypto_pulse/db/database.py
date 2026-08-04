@@ -7,7 +7,7 @@ from typing import Optional, Dict, Any
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = os.path.join(os.getcwd(), "crypto_pulse.db")
+DB_PATH = os.environ.get("CRYPTO_PULSE_DB", os.path.join(os.getcwd(), "crypto_pulse.db"))
 
 
 def get_db_connection() -> sqlite3.Connection:

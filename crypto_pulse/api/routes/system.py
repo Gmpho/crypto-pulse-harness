@@ -1,11 +1,15 @@
 """System endpoints — Market Shield, Whale Tracker, Command Queue, Trade Guard."""
 
+import asyncio
 import time
 import logging
+from typing import Optional
 from fastapi import APIRouter, Query
+from pydantic import BaseModel, Field
 from crypto_pulse.devops.bear_shield import BearMarketShield, RegimeStance
 from crypto_pulse.devops.whale_watch import WhaleWatchEngine, WhaleTransfer, TransferDirection
-from crypto_pulse.devops.priority_queue import InMemoryTaskQueue, Task, Priority
+from crypto_pulse.devops.whale_feed import WhaleFeedService
+from crypto_pulse.devops.priority_queue import InMemoryTaskQueue, Task, Priority, StreamEvent
 from crypto_pulse.devops.verifier import RiskVerifier
 
 logger = logging.getLogger(__name__)
@@ -13,8 +17,36 @@ router = APIRouter(tags=["system"])
 
 shield = BearMarketShield()
 whale_engine = WhaleWatchEngine()
+whale_feed = WhaleFeedService(whale_engine)
 task_queue = InMemoryTaskQueue()
 risk_verifier = RiskVerifier()
+
+# Redis-backed queue backend, tried lazily on first use so the API still boots
+# (and the in-memory fallback still works) when Redis is down. Once a backend
+# is chosen it is cached for the process lifetime.
+_QUEUE_BACKEND = None
+_QUEUE_BACKEND_LOCK = asyncio.Lock()
+
+
+async def _get_queue_backend():
+    """Return the active queue backend — Redis when reachable, else in-memory."""
+    global _QUEUE_BACKEND
+    if _QUEUE_BACKEND is not None:
+        return _QUEUE_BACKEND
+    async with _QUEUE_BACKEND_LOCK:
+        if _QUEUE_BACKEND is not None:
+            return _QUEUE_BACKEND
+        try:
+            from crypto_pulse.devops.redis_queue import RedisTaskQueue
+            redis_queue = RedisTaskQueue()
+            await asyncio.wait_for(redis_queue._redis.ping(), timeout=2)
+            _QUEUE_BACKEND = redis_queue
+            logger.info("Command Queue backend: Redis")
+            return _QUEUE_BACKEND
+        except Exception as e:
+            logger.warning(f"Redis unavailable, using in-memory command queue: {e}")
+            _QUEUE_BACKEND = InMemoryTaskQueue()
+            return _QUEUE_BACKEND
 
 
 # ── Market Shield ──
@@ -42,6 +74,20 @@ async def reset_shield():
 
 # ── Whale Tracker ──
 
+def _transfer_to_dict(t: WhaleTransfer, severity: str = "") -> dict:
+    return {
+        "tx_hash": t.tx_hash,
+        "token_symbol": t.token_symbol,
+        "value_usd": t.value_usd,
+        "from_label": t.from_label,
+        "to_label": t.to_label,
+        "direction": t.direction.value,
+        "chain": t.chain,
+        "timestamp": t.timestamp,
+        "severity": severity,
+    }
+
+
 @router.get("/system/whale-tracker")
 async def get_whale_status():
     score = whale_engine.get_pressure_score()
@@ -55,18 +101,10 @@ async def get_whale_status():
             "signal": score.signal,
         },
         "recent_transfers": [
-            {
-                "tx_hash": t.tx_hash,
-                "token_symbol": t.token_symbol,
-                "value_usd": t.value_usd,
-                "from_label": t.from_label,
-                "to_label": t.to_label,
-                "direction": t.direction.value,
-                "chain": t.chain,
-                "timestamp": t.timestamp,
-            }
+            _transfer_to_dict(t, whale_engine._classify_severity(t).value)
             for t in transfers
         ],
+        "tuning": whale_engine.tuning_config(),
     }
 
 
@@ -75,38 +113,67 @@ async def get_whale_transfers(limit: int = Query(default=20, le=100)):
     transfers = whale_engine.get_recent_transfers(limit=limit)
     return {
         "transfers": [
-            {
-                "tx_hash": t.tx_hash,
-                "token_symbol": t.token_symbol,
-                "value_usd": t.value_usd,
-                "from_label": t.from_label,
-                "to_label": t.to_label,
-                "direction": t.direction.value,
-                "chain": t.chain,
-                "timestamp": t.timestamp,
-            }
+            _transfer_to_dict(t, whale_engine._classify_severity(t).value)
             for t in transfers
         ],
         "count": len(transfers),
     }
 
 
+@router.get("/system/whale-tracker/alerts")
+async def get_whale_alerts(limit: int = Query(default=20, le=100)):
+    """Whale alerts — transfers at/above HIGH severity (>= $1M)."""
+    alerts = whale_engine.get_alerts(limit=limit)
+    return {
+        "alerts": [
+            {**_transfer_to_dict(t, sev.value), "severity": sev.value}
+            for t, sev in alerts
+        ],
+        "count": len(alerts),
+    }
+
+
+class WhaleTuneInput(BaseModel):
+    min_whale_usd: Optional[float] = Field(default=None, ge=0)
+    exchange_inflow_weight: Optional[float] = Field(default=None)
+    exchange_outflow_weight: Optional[float] = Field(default=None)
+    wall_support_weight: Optional[float] = Field(default=None)
+    wall_resistance_weight: Optional[float] = Field(default=None)
+
+
+@router.post("/system/whale-tracker/tune")
+async def tune_whale_tracker(body: WhaleTuneInput):
+    """Live-tune whale scoring parameters (persists for the process lifetime)."""
+    config = whale_engine.tune(
+        min_whale_usd=body.min_whale_usd,
+        exchange_inflow_weight=body.exchange_inflow_weight,
+        exchange_outflow_weight=body.exchange_outflow_weight,
+        wall_support_weight=body.wall_support_weight,
+        wall_resistance_weight=body.wall_resistance_weight,
+    )
+    return {"status": "ok", "tuning": config}
+
+
 # ── Command Queue ──
 
 @router.get("/system/command-queue")
 async def get_queue_status():
+    backend = await _get_queue_backend()
+    depth = await backend.queue_depth()
+    events = await backend.read_events(count=15)
     return {
-        "critical_depth": len(task_queue._critical),
-        "trading_depth": len(task_queue._trading),
-        "routine_depth": len(task_queue._routine),
-        "total_completed": len(task_queue._completed),
+        "backend": type(backend).__name__,
+        "critical_depth": depth.get("critical", 0),
+        "trading_depth": depth.get("trading", 0),
+        "routine_depth": depth.get("routine", 0),
+        "total_completed": 0,
         "recent_events": [
             {
                 "event_type": e.event_type,
                 "data": e.data,
-                "timestamp": e.timestamp,
+                "timestamp": getattr(e, "timestamp", time.time()),
             }
-            for e in task_queue._events[-15:]
+            for e in events
         ],
     }
 
@@ -115,8 +182,10 @@ async def get_queue_status():
 async def enqueue_task(handler: str, priority: str = "routine", payload: dict = {}):
     p = Priority(priority) if priority in {"critical", "trading", "routine"} else Priority.ROUTINE
     task = Task(handler=handler, payload=payload, priority=p)
-    task_id = await task_queue.enqueue(task)
-    return {"status": "ok", "task_id": task_id, "priority": p.value}
+    backend = await _get_queue_backend()
+    task_id = await backend.enqueue(task)
+    await backend.publish_event(StreamEvent("task_enqueued", {"task_id": task_id, "handler": handler}))
+    return {"status": "ok", "task_id": task_id, "priority": p.value, "backend": type(backend).__name__}
 
 
 # ── Trade Guard ──

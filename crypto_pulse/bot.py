@@ -102,11 +102,17 @@ class CryptoPulseBot:
         self.telemetry.log_event("END_LOOP", "Orchestrator",
                                  {"receipt": receipt, "steps": sc}, details=receipt)
 
-        # Optionally learn heuristics from completed runs
-        if "EXECUTION_SUCCESS" in receipt or "RISK_REJECTED" in receipt:
-            self.skill_memory.append_heuristic(
-                "Execution", f"Run completed: {receipt[:60]}"
-            )
+        # Optionally learn heuristics from completed runs. Only persist actual
+        # lessons (risk rejections / halts) — successful execution receipts are
+        # noise and would bloat the SKILL.md memory with one line per loop.
+        if receipt.startswith("RISK_REJECTED:"):
+            reason = receipt.split("RISK_REJECTED:", 1)[1].strip()
+            self.skill_memory.append_heuristic("Risk", f"Rejected: {reason}")
+        elif receipt.startswith("HALTED:"):
+            reason = receipt.split("HALTED:", 1)[1].strip()
+            self.skill_memory.append_heuristic("Regime", f"Halted: {reason}")
+        elif receipt.startswith("HALTED_"):
+            self.skill_memory.append_heuristic("Regime", receipt)
 
         return state_dict
 

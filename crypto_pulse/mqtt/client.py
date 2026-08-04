@@ -111,14 +111,16 @@ class MQTTHummingbotClient:
     # Command RPC
     # ------------------------------------------------------------------ #
     async def send_command(self, action: str, strategy_name: str = "SmallBudgetTriangularArb",
-                           conf: Optional[str] = None, timeout: float = 60.0) -> Dict[str, Any]:
+                           conf: Optional[str] = None, timeout: float = 60.0,
+                           retries: int = 3) -> Dict[str, Any]:
         """Send a start/stop/status command and await the bridge response.
 
         Returns a dict: {"status": int, "msg": str, "data": ..., "ok": bool}
 
         Transient failures (not connected yet, mid-reconnect) are retried a few
         times with a short backoff before giving up, so callers get a useful
-        error instead of an immediate rejection.
+        error instead of an immediate rejection. Set ``retries=0`` for a
+        single fast probe (e.g. health checks that should never block).
         """
         if action not in CMD_TOPICS:
             return {"status": 400, "msg": f"Invalid action '{action}'", "data": None, "ok": False}
@@ -133,10 +135,10 @@ class MQTTHummingbotClient:
                 # Retry only when we were unable to publish at all (not when the
                 # bridge responded with an explicit error — those are authoritative).
                 retryable = (not self._connected or result.get("status") == 0)
-                if not retryable or attempts >= 3:
+                if not retryable or attempts >= retries:
                     return result
                 attempts += 1
-                logger.info(f"MQTT {action} command retry {attempts}/3 after transient failure")
+                logger.info(f"MQTT {action} command retry {attempts}/{retries} after transient failure")
                 await asyncio.sleep(1.0 * attempts)
 
 

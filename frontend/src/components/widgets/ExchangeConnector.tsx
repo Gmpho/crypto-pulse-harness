@@ -148,8 +148,11 @@ export const ExchangeConnector: React.FC = () => {
             className="w-full px-3 py-2 rounded-xl bg-crypto-bg border border-crypto-border/50 text-crypto-text text-sm font-mono focus:outline-none focus:border-crypto-purple"
           >
             <option value="binance">Binance</option>
+            <option value="kucoin">KuCoin</option>
             <option value="okx">OKX</option>
             <option value="bybit">Bybit</option>
+            <option value="kraken">Kraken</option>
+            <option value="gate_io">Gate.io</option>
             <option value="hyperliquid">Hyperliquid</option>
           </select>
         </div>
@@ -210,7 +213,7 @@ export const ExchangeConnector: React.FC = () => {
           </button>
         </div>
 
-        {exchange === 'okx' && (
+        {(exchange === 'okx' || exchange === 'kucoin') && (
           <div>
             <label className="block text-xs font-semibold text-crypto-muted mb-1">Passphrase</label>
             <input

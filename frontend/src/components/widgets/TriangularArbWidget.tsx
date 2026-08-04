@@ -17,6 +17,7 @@ interface TripletOpportunity {
 export const TriangularArbWidget: React.FC = () => {
   const [capitalUsd, setCapitalUsd] = useState<number>(30.0);
   const [opportunities, setOpportunities] = useState<TripletOpportunity[]>([]);
+  const [allTriplets, setAllTriplets] = useState<TripletOpportunity[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [dataSource, setDataSource] = useState<string>('');
@@ -30,8 +31,10 @@ export const TriangularArbWidget: React.FC = () => {
       if (!resp.ok) {
         setError(data.detail || `Server error (${resp.status})`);
         setOpportunities([]);
+        setAllTriplets([]);
       } else {
         setOpportunities(data.opportunities || []);
+        setAllTriplets(data.all_triplets || []);
         setDataSource(data.data_source || '');
         if (data.warning) {
           setError(data.warning);
@@ -40,6 +43,7 @@ export const TriangularArbWidget: React.FC = () => {
     } catch (e: any) {
       setError('Cannot reach API server. Make sure the backend is running.');
       setOpportunities([]);
+      setAllTriplets([]);
     } finally {
       setLoading(false);
     }
@@ -140,6 +144,25 @@ export const TriangularArbWidget: React.FC = () => {
             ))}
           </div>
         )
+      )}
+
+      {/* Near-miss table: sub-threshold gaps ranked by yield, shown when nothing clears the fee threshold */}
+      {!loading && opportunities.length === 0 && allTriplets.length > 0 && (
+        <div className="mt-4 rounded-xl border border-crypto-border/30 overflow-hidden">
+          <div className="px-4 py-2 bg-crypto-bg/60 text-xs font-semibold text-crypto-muted uppercase tracking-wider border-b border-crypto-border/30">
+            Near-Miss Gaps (below fee threshold)
+          </div>
+          <div className="divide-y divide-crypto-border/20">
+            {allTriplets.slice(0, 5).map((t, idx) => (
+              <div key={idx} className="flex items-center justify-between px-4 py-2 text-xs font-mono">
+                <span className="text-crypto-text">{t.triplet.join(' → ')}</span>
+                <span className={t.profit_pct >= 0 ? 'text-crypto-green' : 'text-crypto-red'}>
+                  {t.profit_pct > 0 ? '+' : ''}{t.profit_pct}%
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {loading && (

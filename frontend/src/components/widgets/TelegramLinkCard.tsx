@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ensureUserToken } from '../../lib/api';
 
 export const TelegramLinkCard: React.FC = () => {
   const [status, setStatus] = useState<{ linked: boolean; chat_id?: string; telegram_username?: string; otp_code?: string; bot_username?: string }>({
@@ -8,10 +9,13 @@ export const TelegramLinkCard: React.FC = () => {
   });
   const [loading, setLoading] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+  const [testing, setTesting] = useState<boolean>(false);
+  const [testMsg, setTestMsg] = useState<{ type: 'success' | 'error' | ''; text: string }>({ type: '', text: '' });
 
   const fetchStatus = async () => {
     try {
-      const res = await fetch('/api/v1/telegram/status');
+      const token = await ensureUserToken();
+      const res = await fetch('/api/v1/telegram/status', { headers: { 'X-User-Token': token } });
       if (res.ok) {
         const data = await res.json();
         setStatus(data);
@@ -30,7 +34,11 @@ export const TelegramLinkCard: React.FC = () => {
   const handleGenerateNewCode = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/telegram/generate-link', { method: 'POST' });
+      const token = await ensureUserToken();
+      const res = await fetch('/api/v1/telegram/generate-link', {
+        method: 'POST',
+        headers: { 'X-User-Token': token },
+      });
       if (res.ok) {
         const data = await res.json();
         setStatus((prev) => ({ ...prev, otp_code: data.otp_code }));
@@ -47,6 +55,28 @@ export const TelegramLinkCard: React.FC = () => {
       navigator.clipboard.writeText(`/start ${status.otp_code}`);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    }
+  };
+
+  const handleTestConnection = async () => {
+    setTesting(true);
+    setTestMsg({ type: '', text: '' });
+    try {
+      const token = await ensureUserToken();
+      const res = await fetch('/api/v1/telegram/test', {
+        method: 'POST',
+        headers: { 'X-User-Token': token },
+      });
+      const data = await res.json();
+      if (res.ok && data.status === 'SUCCESS') {
+        setTestMsg({ type: 'success', text: data.message || 'Connection test passed.' });
+      } else {
+        setTestMsg({ type: 'error', text: data.detail || 'Connection test failed.' });
+      }
+    } catch (e) {
+      setTestMsg({ type: 'error', text: 'Unable to reach the server.' });
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -76,16 +106,53 @@ export const TelegramLinkCard: React.FC = () => {
       </div>
 
       {status.linked ? (
-        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-xs">
-          <div>
-            <div className="text-crypto-muted">Linked Account:</div>
-            <div className="font-mono font-bold text-emerald-400 text-sm mt-0.5">
-              {status.telegram_username ? `@${status.telegram_username}` : `Chat ID: ${status.chat_id}`}
+        <div className="space-y-3">
+          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-xs">
+            <div>
+              <div className="text-crypto-muted">Linked Account:</div>
+              <div className="font-mono font-bold text-emerald-400 text-sm mt-0.5">
+                {status.telegram_username ? `@${status.telegram_username}` : `Chat ID: ${status.chat_id}`}
+              </div>
             </div>
+            <svg className="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+            </svg>
           </div>
-          <svg className="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-          </svg>
+
+          <button
+            onClick={handleTestConnection}
+            disabled={testing}
+            className="w-full py-2.5 rounded-xl bg-crypto-cyan/20 text-crypto-cyan border border-crypto-cyan/40 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-crypto-cyan/30 transition-all disabled:opacity-50"
+          >
+            {testing ? (
+              <>
+                <svg className="w-4 h-4 animate-spin text-crypto-cyan" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                </svg>
+                <span>Testing...</span>
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                <span>Test Connection</span>
+              </>
+            )}
+          </button>
+
+          {testMsg.text && (
+            <div
+              className={`p-3 rounded-xl text-xs font-medium text-center ${
+                testMsg.type === 'success'
+                  ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
+                  : 'bg-rose-500/10 border border-rose-500/30 text-rose-400'
+              }`}
+            >
+              {testMsg.text}
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-4">

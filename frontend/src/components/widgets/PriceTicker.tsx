@@ -104,9 +104,14 @@ export function PriceTicker({ onSelectCoin }: { onSelectCoin?: (coinId: string) 
 
   const fetchPrices = async () => {
     try {
-      const [priceData, signalData] = await Promise.all([api.prices(), api.marketSignals()]);
-      setCoins(priceData.coins);
-      setSignals(signalData.signals);
+      const [priceRes, signalRes] = await Promise.allSettled([api.prices(), api.marketSignals()]);
+      if (priceRes.status === 'fulfilled') {
+        setCoins(priceRes.value.coins);
+      }
+      if (signalRes.status === 'fulfilled') {
+        setSignals(signalRes.value.signals);
+      }
+      // On failure we keep the last good data (stale-while-revalidate) instead of blanking the ticker.
     } catch {
       /* silent fallback */
     }
