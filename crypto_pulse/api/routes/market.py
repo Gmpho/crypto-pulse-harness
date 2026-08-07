@@ -10,6 +10,7 @@ from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer, MOCK_PRICES
 from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
 from crypto_pulse.config.settings import settings
 from crypto_pulse.api.middleware.auth import require_api_key
+from crypto_pulse.api.middleware.rls_auth import optional_user
 from crypto_pulse.mqtt import get_mqtt_client
 from crypto_pulse.api.hummingbot_crypt import encrypt_secret_value, try_decrypt_secret_value
 
@@ -404,16 +405,26 @@ async def get_market_signals():
 
 @router.get("/market/triangular-scan")
 async def get_triangular_scan(
-    capital_usd: float = Query(default=30.0, description="Starting capital micro budget in USD")
+    capital_usd: float = Query(default=30.0, description="Starting capital micro budget in USD"),
+    taker_fee_pct: float = Query(default=0.00075, ge=0.0, le=0.01,
+                                 description="Per-leg taker fee fraction (0.00075 = 0.075%)"),
+    min_net_profit_pct: float = Query(default=0.0015, ge=-1.0, le=1.0,
+                                      description="Minimum net profit fraction to flag an opportunity (0.0015 = 0.15%)"),
 ):
     from crypto_pulse.strategies.triangular_arbitrage import (
         TriangularArbitrageScanner,
         DEFAULT_TRIPLETS,
     )
-    scanner = TriangularArbitrageScanner(starting_capital_usd=capital_usd)
+    scanner = TriangularArbitrageScanner(
+        starting_capital_usd=capital_usd,
+        taker_fee_pct=taker_fee_pct,
+        min_net_profit_pct=min_net_profit_pct,
+    )
 
-    pairs = ["LTCUSDT", "LTCBTC", "BTCUSDT", "ETHUSDT", "ETHBTC",
-             "SOLUSDT", "SOLBTC", "ADAUSDT", "ADABTC", "LINKUSDT", "LINKBTC"]
+    # Fetch every pair referenced by the expanded triplet universe, deduped.
+    pairs = list(dict.fromkeys(
+        p for triplet in DEFAULT_TRIPLETS for p in triplet
+    ))
     prices = {}
     async with httpx.AsyncClient(timeout=10) as client:
         for pair in pairs:
@@ -428,6 +439,8 @@ async def get_triangular_scan(
     if not prices:
         return {
             "capital_usd": capital_usd,
+            "taker_fee_pct": taker_fee_pct,
+            "min_net_profit_pct": min_net_profit_pct,
             "opportunities_found": 0,
             "opportunities": [],
             "warning": "Could not fetch live prices from Binance. Check connectivity.",
@@ -451,7 +464,9 @@ async def get_triangular_scan(
                 "No profitable loops found — all triplets yield negative returns "
                 "after taker fees. Best gap: "
                 f"{'/'.join(best.get('triplet', []))} "
-                f"{best.get('profit_pct', 0.0):.3f}%."
+                f"({best.get('direction', 'forward')}) "
+                f"{best.get('profit_pct', 0.0):.3f}% net, "
+                f"{best.get('gap_before_fees_pct', 0.0):.3f}% before fees."
             )
         else:
             warning = (
@@ -463,6 +478,8 @@ async def get_triangular_scan(
 
     return {
         "capital_usd": capital_usd,
+        "taker_fee_pct": taker_fee_pct,
+        "min_net_profit_pct": min_net_profit_pct,
         "data_source": "binance_live",
         "opportunities_found": len(opportunities),
         "opportunities": opportunities,
@@ -814,6 +831,41 @@ class StrategySwitchInput(BaseModel):
     strategy_name: str
 
 
+class StrategySettingsInput(BaseModel):
+    min_profitability_pct: float | None = None
+    order_amount_usd: float | None = None
+    taker_fee_pct: float | None = None
+
+
+@router.get("/market/arbitrage/settings")
+async def get_strategy_settings(_: dict = Depends(optional_user),
+                                strategy_name: str = Query(default="SmallBudgetTriangularArb")):
+    """Return the current user's saved strategy settings (merged over defaults)."""
+    from crypto_pulse.services.strategy_settings import get_strategy_settings as _get
+    try:
+        return _get(strategy_name)
+    except Exception as e:
+        logger.warning(f"Failed to read strategy settings: {e}")
+        return {"status": "ERROR", "error": str(e)}
+
+
+@router.put("/market/arbitrage/settings")
+async def put_strategy_settings(body: StrategySettingsInput,
+                                _: dict = Depends(optional_user),
+                                strategy_name: str = Query(default="SmallBudgetTriangularArb")):
+    """Persist the current user's strategy settings (Minimum Target Profit, etc.)."""
+    from crypto_pulse.services.strategy_settings import save_strategy_settings as _save
+    updates = {k: v for k, v in body.model_dump().items() if v is not None}
+    try:
+        saved = _save(strategy_name, updates)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        logger.warning(f"Failed to save strategy settings: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+    return {"status": "SUCCESS", "settings": saved}
+
+
 V2_STRATEGIES = {
     "CLOBMarketMaking": {
         "exchange": "binance_paper_trade",
@@ -832,7 +884,7 @@ V2_STRATEGIES = {
         "interval_seconds": 10,
     },
     "DataDrivenDMan": {
-        "exchange": "binance_paper_trade",
+        "exchange": "kucoin_paper_trade",
         "trading_pair": "ETH-USDT",
         "order_amount": 0.01,
         "base_spread": 0.003,
@@ -844,25 +896,25 @@ V2_STRATEGIES = {
         "trading_pair": "ETH-USDT",
         "order_amount": 0.01,
         "min_spread": 0.002,
-        "skew_threshold": 0.001,
+        "skew_threshold": 0.00001,
     },
     "AroonStrategy": {
-        "exchange": "binance_paper_trade",
+        "exchange": "kucoin_paper_trade",
         "trading_pair": "ETH-USDT",
         "order_amount": 0.01,
         "aroon_period": 25,
         "threshold": 70,
     },
     "CandleSignalStrategy": {
-        "exchange": "binance_paper_trade",
+        "exchange": "kucoin_paper_trade",
         "trading_pair": "ETH-USDT",
         "order_amount": 0.01,
         "lookback_candles": 10,
-        "bull_threshold": 0.02,
-        "bear_threshold": 0.02,
+        "bull_threshold": 0.0001,
+        "bear_threshold": 0.0001,
     },
     "GridTrader": {
-        "exchange": "binance_paper_trade",
+        "exchange": "kucoin_paper_trade",
         "trading_pair": "ETH-USDT",
         "grid_levels": 5,
         "grid_spread_pct": 0.01,
@@ -938,8 +990,14 @@ SCRIPTS_DIR = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_scripts"
 
 
 @router.post("/market/arbitrage/strategy")
-async def switch_strategy(body: StrategySwitchInput):
-    """Switch the active Hummingbot V2 strategy and restart via MQTT."""
+async def switch_strategy(body: StrategySwitchInput,
+                          _: dict = Depends(optional_user)):
+    """Switch the active Hummingbot V2 strategy and restart via MQTT.
+
+    For V1 script strategies (e.g. SmallBudgetTriangularArb) the user's saved
+    strategy settings (Minimum Target Profit, order amount, fee) are written
+    into the strategy config file so the running bot actually enforces them.
+    """
     # Normalize frontend/API names to canonical V2_STRATEGIES keys (e.g. CandleSignal -> CandleSignalStrategy).
     strategy_name = STRATEGY_SCRIPTS.get(body.strategy_name, body.strategy_name)
     all_valid = V1_STRATEGIES + list(V2_STRATEGIES.keys())
@@ -957,12 +1015,32 @@ async def switch_strategy(body: StrategySwitchInput):
     with open(active_cfg_path, "w") as f:
         yaml.dump({"script_file_name": script_file}, f, default_flow_style=False)
 
+    # Persist the user's saved settings into the strategy config so the bot
+    # enforces them (e.g. min_profitability as a fraction, order_amount_usd).
+    applied_settings: dict = {}
     cfg_path = os.path.join(SCRIPT_CONF_DIR, conf_file)
     with open(cfg_path, "w") as f:
         config_data = {"script_file_name": script_file}
         if strategy_name in V2_STRATEGIES:
             config_data.update(V2_STRATEGIES[strategy_name])
+        if strategy_name == "SmallBudgetTriangularArb":
+            try:
+                from crypto_pulse.services.strategy_settings import get_strategy_settings
+                saved = get_strategy_settings(strategy_name)
+                config_data["min_profitability"] = round(saved["min_profitability_pct"] / 100.0, 6)
+                config_data["order_amount_usd"] = round(saved["order_amount_usd"], 6)
+                applied_settings = {
+                    "min_profitability_pct": saved["min_profitability_pct"],
+                    "order_amount_usd": saved["order_amount_usd"],
+                    "taker_fee_pct": saved["taker_fee_pct"],
+                }
+            except Exception as e:
+                logger.warning(f"Could not apply saved settings for {strategy_name}: {e}")
         yaml.dump(config_data, f, default_flow_style=False)
+
+    # Report which exchanges the strategy needs vs. which are connected, so a
+    # switch to a multi-exchange strategy never silently fails on missing keys.
+    exchange_note = _required_exchange_check(strategy_name)
 
     # Stop current strategy, then start new one via the MQTT bridge RPC.
     mqtt = get_mqtt_client()
@@ -992,6 +1070,50 @@ async def switch_strategy(body: StrategySwitchInput):
         "strategy": strategy_name,
         "message": f"Switched to {strategy_name}." if ok else f"Failed to start {strategy_name}.",
         "detail": detail[:500] if detail else None,
+        "applied_settings": applied_settings or None,
+        "exchange_check": exchange_note,
+    }
+
+
+def _required_exchange_check(strategy_name: str) -> dict:
+    """Map a strategy to its required exchanges and report connectivity.
+
+    V2 strategies declare their ``exchange`` / ``primary_exchange`` /
+    ``secondary_exchange`` config fields; V1 scripts are mapped explicitly.
+    The result tells the UI whether the switch will be able to connect before
+    the MQTT start round-trip (and which API keys still need linking).
+    """
+    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
+    connected = set()
+    if os.path.isdir(conf_dir):
+        for f in os.listdir(conf_dir):
+            if f.endswith("_api_keys.yml"):
+                connected.add(f.replace("_api_keys.yml", ""))
+
+    v1_exchanges = {
+        "SmallBudgetTriangularArb": ["binance"],
+        "FundingRateArb": ["binance"],
+        "CrossExchangeArb": ["binance"],
+    }
+
+    required: list[str] = []
+    if strategy_name in V2_STRATEGIES:
+        cfg = V2_STRATEGIES[strategy_name]
+        for field in ("exchange", "primary_exchange", "secondary_exchange"):
+            val = cfg.get(field)
+            if val and val not in required:
+                required.append(val)
+    elif strategy_name in v1_exchanges:
+        required = v1_exchanges[strategy_name]
+
+    # Paper-trade connectors need no live API keys; only real connectors do.
+    missing = [ex for ex in required
+               if not ex.endswith("_paper_trade") and ex not in connected]
+    return {
+        "required": sorted(set(required)),
+        "connected": sorted(connected),
+        "missing_keys": sorted(set(missing)),
+        "ok": len(missing) == 0,
     }
 
 
@@ -1288,6 +1410,20 @@ def _pick_active_log_file() -> str:
     return os.path.join(hb_logs_dir, "logs_small_budget_arb.log")
 
 
+def _saved_settings_payload() -> dict:
+    """Return the current user's saved strategy settings for the UI controls.
+
+    Used by history-summary so the widget always knows the persisted Minimum
+    Target Profit / capital / fee without an extra round-trip.
+    """
+    try:
+        from crypto_pulse.services.strategy_settings import get_strategy_settings
+        return get_strategy_settings("SmallBudgetTriangularArb")
+    except Exception as e:
+        logger.warning(f"Could not load saved settings for summary: {e}")
+        return {}
+
+
 def _read_profit_ledger(limit: int = 10000) -> list[dict]:
     """Read the shared JSONL profit ledger written by active strategies.
 
@@ -1320,43 +1456,79 @@ def _read_profit_ledger(limit: int = 10000) -> list[dict]:
 
 
 @router.get("/market/arbitrage/history-summary")
-async def get_arbitrage_history_summary():
-    """Returns summary stats of executed trade loops (cached + ledger-first).
+async def get_arbitrage_history_summary(
+    _: dict = Depends(optional_user),
+    starting_capital_usd: float = Query(default=0.0, ge=0.0,
+                                        description="Optional baseline capital for PnL reconciliation"),
+):
+    """Returns per-user summary stats of executed trade loops.
 
-    Authoritative earnings come from ``profit_ledger.jsonl``, written by each
-    active strategy as loops complete and fills execute (see
-    ``hummingbot_scripts/profit_ledger.py``). Total Earnings therefore reflects
-    real executed profit — never a stale hardcoded log or a bogus
-    ``+$9049347008`` figure. When no ledger entries exist yet we fall back to
-    tail-reading the active strategy's log so Recent Activity still updates.
+    Identity is resolved from the signed ``X-User-Token`` (see
+    ``crypto_pulse.api.middleware.rls_auth.optional_user``) so a user's bot PnL
+    is always scoped to their own ``trade_logs`` rows. Ledger events are
+    ingested from ``profit_ledger.jsonl`` into ``trade_logs`` (idempotent via
+    ``dedup_key``) on first access, so realized earnings survive API restarts.
+
+    Response keys remain backward compatible with the widget
+    (``total_executed_loops``, ``accumulated_net_gains_usd``, ``recent_events``)
+    and additionally expose ``realized_pnl_usd`` / ``estimated_equity_usd`` so
+    the bot's own PnL reconciles against the user's exchange portfolio balance.
     """
-    cached = _HISTORY_SUMMARY_CACHE.get("default")
+    from crypto_pulse.db.rls import get_current_user, set_current_user
+    from crypto_pulse.services.ledger_ingest import ingest_ledger_for_current_user
+
+    user_id = get_current_user() or "1"
+    set_current_user(user_id, "user")
+    cache_key = f"user:{user_id}"
+
+    cached = _HISTORY_SUMMARY_CACHE.get(cache_key)
     if cached and (time.time() - cached[0]) < 4:
         return cached[1]
 
-    ledger = _read_profit_ledger()
-    if ledger:
+    try:
+        ingest_ledger_for_current_user()
+    except Exception as e:
+        logger.warning(f"Ledger ingest failed for user {user_id}: {e}")
+
+    from crypto_pulse.db.database import get_db_connection
+    from crypto_pulse.db.rls import scoped_select
+
+    conn = get_db_connection()
+    try:
+        rows = scoped_select(
+            conn, "trade_logs", order_by="timestamp DESC", limit=500,
+        ).fetchall()
+    finally:
+        conn.close()
+
+    if rows:
         total_usd = 0.0
         loops = 0
         recent_events = []
-        for e in ledger:
-            etype = e.get("type")
-            if etype in ("loop", "fill"):
-                profit = float(e.get("profit_usd", 0) or 0)
-                if -1000.0 <= profit <= 1000.0:
-                    total_usd += profit
-            if etype == "loop":
+        target_vs_actual = []
+        for r in rows:
+            profit = float(r["net_profit_usd"] or 0)
+            if -1000.0 <= profit <= 1000.0:
+                total_usd += profit
+            ttype = r["trade_type"]
+            if ttype == "LOOP":
                 loops += 1
-                ts = e.get("ts", 0)
-                route = e.get("route", "")
-                pct = e.get("profit_pct", 0)
+                target = float(r["min_target_pct"] or 0)
+                actual_pct = (profit / float(r["amount"] or 1)) * 100 if float(r["amount"] or 0) else 0.0
                 recent_events.append(
-                    f"LOOP {route} profit {pct}% ({e.get('profit_usd', 0)} USD)"
+                    f"LOOP {r['trading_pair']} profit {profit} USD"
                 )
-            elif etype == "fill":
+                target_vs_actual.append({
+                    "route": r["trading_pair"],
+                    "profit_usd": profit,
+                    "actual_pct": round(actual_pct, 4),
+                    "min_target_pct": target,
+                    "met_target": target == 0 or actual_pct >= target,
+                })
+            else:
+                side = ttype.replace("FILL_", "")
                 recent_events.append(
-                    f"FILL {e.get('side', '')} {e.get('amount', 0)} "
-                    f"{e.get('trading_pair', '')} @ {e.get('price', 0)}"
+                    f"FILL {side} {r['amount']} {r['trading_pair']} @ {r['price']}"
                 )
         payload = {
             "status": "ACTIVE",
@@ -1364,9 +1536,15 @@ async def get_arbitrage_history_summary():
             "total_executed_loops": loops,
             "accumulated_net_gains_usd": round(total_usd, 4),
             "recent_events": recent_events[-10:],
-            "source": "ledger",
+            "source": "trade_logs",
+            "user_id": user_id,
+            "starting_capital_usd": round(starting_capital_usd, 4),
+            "realized_pnl_usd": round(total_usd, 4),
+            "estimated_equity_usd": round(starting_capital_usd + total_usd, 4),
+            "target_vs_actual": target_vs_actual[-10:],
+            "saved_settings": _saved_settings_payload(),
         }
-        _HISTORY_SUMMARY_CACHE["default"] = (time.time(), payload)
+        _HISTORY_SUMMARY_CACHE[cache_key] = (time.time(), payload)
         return payload
 
     # Fallback: parse the active strategy's log tail (no ledger entries yet).
@@ -1380,8 +1558,14 @@ async def get_arbitrage_history_summary():
             "accumulated_net_gains_usd": 0.0,
             "recent_events": [],
             "source": "log",
+            "user_id": user_id,
+            "starting_capital_usd": round(starting_capital_usd, 4),
+            "realized_pnl_usd": 0.0,
+            "estimated_equity_usd": round(starting_capital_usd, 4),
+            "target_vs_actual": [],
+            "saved_settings": _saved_settings_payload(),
         }
-        _HISTORY_SUMMARY_CACHE["default"] = (time.time(), payload)
+        _HISTORY_SUMMARY_CACHE[cache_key] = (time.time(), payload)
         return payload
 
     try:
@@ -1441,13 +1625,19 @@ async def get_arbitrage_history_summary():
             "accumulated_net_gains_usd": accumulated,
             "recent_events": cleaned[-10:],
             "source": "log",
+            "user_id": user_id,
+            "starting_capital_usd": round(starting_capital_usd, 4),
+            "realized_pnl_usd": round(accumulated, 4),
+            "estimated_equity_usd": round(starting_capital_usd + accumulated, 4),
+            "target_vs_actual": [],
+            "saved_settings": _saved_settings_payload(),
         }
-        _HISTORY_SUMMARY_CACHE["default"] = (time.time(), payload)
+        _HISTORY_SUMMARY_CACHE[cache_key] = (time.time(), payload)
         return payload
     except Exception as e:
         logger.error(f"Failed to read trade logs: {e}")
-        payload = {"status": "ERROR", "error": str(e), "total_executed_loops": 0, "accumulated_net_gains_usd": 0.0}
-        _HISTORY_SUMMARY_CACHE["default"] = (time.time(), payload)
+        payload = {"status": "ERROR", "error": str(e), "total_executed_loops": 0, "accumulated_net_gains_usd": 0.0, "user_id": user_id}
+        _HISTORY_SUMMARY_CACHE[cache_key] = (time.time(), payload)
         return payload
 
 

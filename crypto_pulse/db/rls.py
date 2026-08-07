@@ -43,6 +43,7 @@ _current_role: "contextvars.ContextVar[str]" = contextvars.ContextVar(
 USER_SCOPED_TABLES: Dict[str, str] = {
     "users": "id",
     "trade_logs": "user_id",
+    "user_strategy_settings": "user_id",
 }
 
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
@@ -209,8 +210,17 @@ def _scoped_update(
         idx = lowered.find("where")
         head = sql[:idx]
         tail = sql[idx + len("where"):]
-        return conn.execute(f"{head} WHERE {scope_col} = ? AND ({tail})", (owner, *params))
-    return conn.execute(sql.rstrip() + f" WHERE {scope_col} = ?", (owner, *params))
+        # The scope predicate is injected AFTER the SET clause's placeholders,
+        # so the owner param must be appended (not prepended) to keep bindings
+        # aligned. Wrapping the original WHERE preserves AND precedence.
+        return conn.execute(
+            f"{head} WHERE ({tail}) AND {scope_col} = ?",
+            (*params, owner),
+        )
+    return conn.execute(
+        sql.rstrip() + f" WHERE {scope_col} = ?",
+        (*params, owner),
+    )
 
 
 def _table_from_sql(sql: str) -> Optional[str]:

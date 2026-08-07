@@ -14,3 +14,4 @@ description: Self-learned market heuristics and execution rules for Crypto Pulse
 - Verify order book depth before submitting buy signals.
 
 - [Regime] HALTED_BEAR_REGIME_0.67
+- [Regime] HALTED_BEAR_REGIME_0.5

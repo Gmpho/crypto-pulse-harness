@@ -22,6 +22,7 @@ services:
       - CRYPTO_PULSE_DB=/app/data/crypto_pulse.db
     volumes:
       - ./logs:/app/logs
+      - ./crypto_pulse:/app/crypto_pulse
       - ./crypto_pulse.db:/app/data/crypto_pulse.db
       - ./SKILL.md:/app/SKILL.md
       - ./scripts:/app/scripts

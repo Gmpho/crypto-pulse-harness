@@ -520,6 +520,15 @@ export const api = {
       body: JSON.stringify({ strategy_name: strategyName }),
     }),
 
+  strategySettings: (strategyName = 'SmallBudgetTriangularArb') =>
+    fetchJSON<any>(`/api/v1/market/arbitrage/settings?strategy_name=${strategyName}`),
+
+  saveStrategySettings: (settings: { min_profitability_pct?: number; order_amount_usd?: number; taker_fee_pct?: number }, strategyName = 'SmallBudgetTriangularArb') =>
+    fetchJSON<any>(`/api/v1/market/arbitrage/settings?strategy_name=${strategyName}`, {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+
   shield: () => fetchJSON<ShieldStatus>('/api/v1/system/shield'),
   resetShield: () => fetchJSON<{ status: string; message: string }>('/api/v1/system/shield/reset', { method: 'POST' }),
 

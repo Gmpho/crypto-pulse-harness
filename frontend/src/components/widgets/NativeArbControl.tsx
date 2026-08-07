@@ -24,14 +24,23 @@ const toDropdownValue = (name: string): string => {
 
 export const NativeArbControl: React.FC = () => {
   const [running, setRunning] = useState<boolean>(false);
-  const [profitThreshold, setProfitThreshold] = useState<number>(0.15);
+  const [profitThreshold, setProfitThreshold] = useState<number>(0.4);
+  const [savedThreshold, setSavedThreshold] = useState<number>(0.4);
+  const [orderAmount, setOrderAmount] = useState<number>(30);
   const [strategy, setStrategy] = useState<string>('SmallBudgetTriangularArb');
-  const [summary, setSummary] = useState<{ total_executed_loops: number; accumulated_net_gains_usd: number; recent_events: string[] }>({
+  const [summary, setSummary] = useState<{
+    total_executed_loops: number;
+    accumulated_net_gains_usd: number;
+    recent_events: string[];
+    target_vs_actual?: Array<{ route: string; profit_usd: number; actual_pct: number; min_target_pct: number; met_target: boolean }>;
+    saved_settings?: { min_profitability_pct?: number; order_amount_usd?: number; saved?: boolean };
+  }>({
     total_executed_loops: 0,
     accumulated_net_gains_usd: 0.0,
     recent_events: [],
   });
   const [loading, setLoading] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
   const [switchMsg, setSwitchMsg] = useState<string>('');
   const [switchStatus, setSwitchStatus] = useState<'info' | 'success' | 'error'>('info');
   const [initialLoad, setInitialLoad] = useState<boolean>(true);
@@ -49,6 +58,48 @@ export const NativeArbControl: React.FC = () => {
       // Keep existing state on fetch error
     } finally {
       setInitialLoad(false);
+    }
+  };
+
+  const fetchSettings = async () => {
+    try {
+      const data = await api.strategySettings('SmallBudgetTriangularArb');
+      if (typeof data.min_profitability_pct === 'number') {
+        setProfitThreshold(data.min_profitability_pct);
+        setSavedThreshold(data.min_profitability_pct);
+      }
+      if (typeof data.order_amount_usd === 'number') {
+        setOrderAmount(data.order_amount_usd);
+      }
+    } catch (e) {
+      // Keep defaults on fetch error
+    }
+  };
+
+  const handleSaveSettings = async () => {
+    setSaving(true);
+    setSwitchMsg('');
+    setSwitchStatus('info');
+    try {
+      const data = await api.saveStrategySettings({
+        min_profitability_pct: profitThreshold,
+        order_amount_usd: orderAmount,
+      });
+      if (data.status === 'SUCCESS') {
+        setSavedThreshold(profitThreshold);
+        setSwitchMsg(`Target saved: +${profitThreshold.toFixed(2)}% (${profitThreshold}%)`);
+        setSwitchStatus('success');
+      } else {
+        setSwitchMsg(data.error || 'Failed to save settings');
+        setSwitchStatus('error');
+      }
+    } catch (e) {
+      const msg = e instanceof ApiError ? e.message : 'Failed to reach server';
+      setSwitchMsg(msg);
+      setSwitchStatus('error');
+    } finally {
+      setSaving(false);
+      setTimeout(() => setSwitchMsg(''), 6000);
     }
   };
 
@@ -80,7 +131,15 @@ export const NativeArbControl: React.FC = () => {
         total_executed_loops: data.total_executed_loops || 0,
         accumulated_net_gains_usd: data.accumulated_net_gains_usd || 0.0,
         recent_events: data.recent_events || [],
+        target_vs_actual: data.target_vs_actual || [],
+        saved_settings: data.saved_settings || undefined,
       });
+      // Keep the control in sync with the persisted target even if another
+      // session saved a different value.
+      if (data.saved_settings && typeof data.saved_settings.min_profitability_pct === 'number') {
+        setSavedThreshold(data.saved_settings.min_profitability_pct);
+        setProfitThreshold(data.saved_settings.min_profitability_pct);
+      }
     } catch (e) {
       // Keep existing state on transient fetch error
     }
@@ -89,6 +148,7 @@ export const NativeArbControl: React.FC = () => {
   useEffect(() => {
     fetchStatus();
     fetchSummary();
+    fetchSettings();
     const interval = setInterval(fetchSummary, 4000);
     return () => clearInterval(interval);
   }, []);
@@ -203,7 +263,14 @@ export const NativeArbControl: React.FC = () => {
       <div className="mb-6">
         <div className="flex items-center justify-between text-xs font-mono text-crypto-muted mb-2">
           <span>Minimum Target Profit:</span>
-          <span className="text-crypto-purple font-bold">+{profitThreshold.toFixed(2)}%</span>
+          <span className="text-crypto-purple font-bold">
+            +{profitThreshold.toFixed(2)}%
+            {savedThreshold === profitThreshold && (
+              <span className="ml-2 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-semibold">
+                SAVED
+              </span>
+            )}
+          </span>
         </div>
         <input
           type="range"
@@ -212,10 +279,53 @@ export const NativeArbControl: React.FC = () => {
           step="0.05"
           value={profitThreshold}
           onChange={(e) => setProfitThreshold(parseFloat(e.target.value))}
-          disabled={initialLoad}
+          disabled={initialLoad || saving}
           className="w-full h-1.5 bg-crypto-bg rounded-lg appearance-none cursor-pointer accent-crypto-purple disabled:opacity-50"
         />
+        <div className="flex items-center gap-3 mt-3">
+          <label className="text-xs text-crypto-muted font-medium">Order Amt (USD):</label>
+          <input
+            type="number"
+            min="5"
+            max="200"
+            step="5"
+            value={orderAmount}
+            onChange={(e) => setOrderAmount(Number(e.target.value))}
+            disabled={initialLoad || saving}
+            className="w-20 px-3 py-1.5 rounded-lg bg-crypto-bg border border-crypto-border/50 text-crypto-text text-sm font-mono focus:outline-none focus:border-crypto-purple disabled:opacity-50"
+          />
+          <button
+            onClick={handleSaveSettings}
+            disabled={initialLoad || saving}
+            className="px-4 py-1.5 rounded-lg bg-crypto-purple/20 border border-crypto-purple/40 text-crypto-purple text-xs font-semibold hover:bg-crypto-purple/30 transition-all duration-200 disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : 'Save Target'}
+          </button>
+          <span className="text-[10px] text-crypto-muted">
+            Applied to the strategy config so the bot only records profits above this target.
+          </span>
+        </div>
       </div>
+
+      {summary.target_vs_actual && summary.target_vs_actual.length > 0 && (
+        <div className="mb-6 rounded-xl border border-crypto-border/30 overflow-hidden">
+          <div className="px-4 py-2 bg-crypto-bg/60 text-xs font-semibold text-crypto-muted uppercase tracking-wider border-b border-crypto-border/30">
+            Target vs Actual (per completed loop)
+          </div>
+          <div className="divide-y divide-crypto-border/20">
+            {summary.target_vs_actual.map((t, i) => (
+              <div key={i} className="flex items-center justify-between px-4 py-2 text-xs font-mono">
+                <span className="text-crypto-text truncate">{t.route}</span>
+                <span className="text-crypto-muted">target {t.min_target_pct}%</span>
+                <span className={t.met_target ? 'text-crypto-green' : 'text-crypto-red'}>
+                  actual {t.actual_pct}% {t.met_target ? '✓' : '✗'}
+                </span>
+                <span className="text-crypto-muted">+${t.profit_usd.toFixed(4)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div>
         <div className="text-xs font-semibold text-crypto-muted mb-2 uppercase font-mono">Recent Activity Updates</div>
