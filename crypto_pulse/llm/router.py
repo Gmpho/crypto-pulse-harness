@@ -17,6 +17,16 @@ from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
+PLACEHOLDER_MARKERS = ("your_", "_here", "changeme", "xxx")
+
+
+def _is_placeholder_key(key: str) -> bool:
+    """Detects unconfigured placeholder keys like 'your_openai_api_key_here'."""
+    if not key:
+        return True
+    kl = key.strip().lower()
+    return any(m in kl for m in PLACEHOLDER_MARKERS)
+
 
 @dataclass
 class LLMResponse:
@@ -38,9 +48,9 @@ class LLMRouter:
         openrouter_api_key: str = "",
         openai_api_key: str = "",
         anthropic_api_key: str = "",
-        groq_model: str = "llama-3.3-70b-versatile",
-        groq_vision_model: str = "qwen/qwen3.6-27b",
-        ollama_model: str = "llama3:latest",
+        groq_model: str = "openai/gpt-oss-120b",
+        groq_vision_model: str = "qwen/qwen3.8-27b",
+        ollama_model: str = "qwen2.5:1.5b",
         openrouter_model: str = "deepseek/deepseek-r1",
         openai_model: str = "gpt-4o",
         anthropic_model: str = "claude-sonnet-4-20250514",
@@ -54,9 +64,9 @@ class LLMRouter:
         self.anthropic_api_key = anthropic_api_key or os.getenv("ANTHROPIC_API_KEY", "")
 
 
-        self.groq_model = groq_model
-        self.groq_vision_model = groq_vision_model or os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.6-27b")
-        self.ollama_model = ollama_model
+        self.groq_model = groq_model or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        self.groq_vision_model = groq_vision_model or os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
+        self.ollama_model = ollama_model or os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b")
         self.openrouter_model = openrouter_model
         self.openai_model = openai_model
         self.anthropic_model = anthropic_model
@@ -67,7 +77,7 @@ class LLMRouter:
         self._anthropic_client = None
 
     def _call_groq(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
-        if not self.groq_api_key:
+        if _is_placeholder_key(self.groq_api_key):
             return None
         start = time.monotonic()
         url = "https://api.groq.com/openai/v1/chat/completions"
@@ -99,6 +109,11 @@ class LLMRouter:
                         latency_ms=round(latency, 1),
                         tokens_in=usage.get("prompt_tokens", 0),
                         tokens_out=usage.get("completion_tokens", 0),
+                    )
+                else:
+                    logger.warning(
+                        f"[LLM Router] Groq failed HTTP {resp.status_code} "
+                        f"(model={self.groq_model}): {resp.text[:300]}"
                     )
         except Exception as e:
             logger.warning(f"[LLM Router] Groq attempt failed: {e}")
@@ -209,7 +224,7 @@ class LLMRouter:
         return None
 
     def _call_openrouter(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
-        if not self.openrouter_api_key:
+        if _is_placeholder_key(self.openrouter_api_key):
             return None
         start = time.monotonic()
         url = "https://openrouter.ai/api/v1/chat/completions"
@@ -248,7 +263,7 @@ class LLMRouter:
         return None
 
     def _call_openai(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
-        if not self.openai_api_key:
+        if _is_placeholder_key(self.openai_api_key):
             return None
         start = time.monotonic()
         if self._openai_client is None:
@@ -281,7 +296,7 @@ class LLMRouter:
         return None
 
     def _call_anthropic(self, system_prompt: str, user_prompt: str) -> Optional[LLMResponse]:
-        if not self.anthropic_api_key:
+        if _is_placeholder_key(self.anthropic_api_key):
             return None
         start = time.monotonic()
         if self._anthropic_client is None:

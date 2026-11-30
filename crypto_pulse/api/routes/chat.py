@@ -25,7 +25,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/chat", tags=["chat"])
 
 # Module-level singletons for API route
-llm_router = LLMRouter(ollama_model="tinyllama", groq_vision_model=settings.groq_vision_model)
+llm_router = LLMRouter(
+    groq_api_key=settings.groq_api_key,
+    groq_model=settings.groq_model,
+    groq_vision_model=settings.groq_vision_model,
+    ollama_base_url=settings.ollama_base_url,
+    ollama_model=settings.ollama_model,
+    openrouter_api_key=settings.openrouter_api_key,
+    openai_api_key=settings.openai_api_key,
+    anthropic_api_key=settings.anthropic_api_key,
+    preferred_provider=settings.preferred_llm_provider,
+)
 regime_mcp = RegimeMCPServer()
 coingecko_mcp = CoinGeckoMCPServer()
 web_search_provider = WebSearchProvider()

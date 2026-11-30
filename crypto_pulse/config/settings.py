@@ -39,14 +39,20 @@ class Settings(BaseSettings):
     regime_api_key: str = Field(default="", description="Regime API Key")
 
     # LLM Provider Keys
+    groq_api_key: str = Field(default="", description="Groq API Key")
+    groq_model: str = Field(default="openai/gpt-oss-120b", description="Groq chat model")
+    groq_vision_model: str = Field(
+        default="qwen/qwen3.8-27b", description="Groq vision model for chart/image analysis"
+    )
+    ollama_base_url: str = Field(default="http://localhost:11434", description="Ollama base URL")
+    ollama_model: str = Field(default="qwen2.5:1.5b", description="Ollama local model")
+    openrouter_api_key: str = Field(default="", description="OpenRouter API Key")
     openai_api_key: str = Field(default="", description="OpenAI API Key")
     anthropic_api_key: str = Field(default="", description="Anthropic API Key")
+    preferred_llm_provider: str = Field(default="auto", description="Preferred LLM provider")
     llm_primary_model: str = Field(default="gpt-4o", description="Primary LLM model")
     llm_fallback_model: str = Field(
         default="claude-sonnet-4-20250514", description="Fallback LLM model"
-    )
-    groq_vision_model: str = Field(
-        default="qwen/qwen3.6-27b", description="Groq vision model for chart/image analysis"
     )
 
     # Coinbase x402 Protocol / Agentic Wallet

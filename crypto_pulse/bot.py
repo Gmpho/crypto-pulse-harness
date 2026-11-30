@@ -40,10 +40,17 @@ class CryptoPulseBot:
 
         # Layer 3: Multi-Provider LLM Router
         self.llm_router = LLMRouter(
+            groq_api_key=settings.groq_api_key,
+            groq_model=settings.groq_model,
+            groq_vision_model=settings.groq_vision_model,
+            ollama_base_url=settings.ollama_base_url,
+            ollama_model=settings.ollama_model,
+            openrouter_api_key=settings.openrouter_api_key,
             openai_api_key=settings.openai_api_key,
             anthropic_api_key=settings.anthropic_api_key,
             openai_model=settings.llm_primary_model,
             anthropic_model=settings.llm_fallback_model,
+            preferred_provider=settings.preferred_llm_provider,
         )
 
         # Layer 4: MCP Tool Servers (4 servers)

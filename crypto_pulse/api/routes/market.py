@@ -998,15 +998,25 @@ async def switch_strategy(body: StrategySwitchInput,
     strategy settings (Minimum Target Profit, order amount, fee) are written
     into the strategy config file so the running bot actually enforces them.
     """
-    # Normalize frontend/API names to canonical V2_STRATEGIES keys (e.g. CandleSignal -> CandleSignalStrategy).
-    strategy_name = STRATEGY_SCRIPTS.get(body.strategy_name, body.strategy_name)
-    all_valid = V1_STRATEGIES + list(V2_STRATEGIES.keys())
-    if strategy_name not in all_valid:
-        raise HTTPException(status_code=400, detail=f"Invalid strategy. Choose from: {', '.join(all_valid)}")
-
-    script_stem = STRATEGY_SCRIPTS.get(strategy_name, strategy_name)
+    # Normalize frontend/API names to the canonical script stem (e.g. CandleSignal -> CandleSignalStrategy).
+    # NOTE: scripts that are shared by several exchanges (CLOBMarketMakingKucoin/Kraken/...)
+    # must KEEP their variant key so their per-exchange config is used, not the base variant's.
+    requested = body.strategy_name
+    script_stem = STRATEGY_SCRIPTS.get(requested, requested)
     script_file = f"{script_stem}.py"
     conf_file = f"{script_stem.lower()}.yml"
+
+    # Config key for the V2_STRATEGIES exchange/params lookup: prefer the exact
+    # requested variant (e.g. CLOBMarketMakingKraken) so the intended exchange
+    # survives normalization; fall back to the canonical stem when the requested
+    # name is an alias (e.g. CandleSignal -> CandleSignalStrategy).
+    config_key = requested if requested in V2_STRATEGIES else (
+        script_stem if script_stem in V2_STRATEGIES else requested
+    )
+
+    all_valid = V1_STRATEGIES + list(V2_STRATEGIES.keys())
+    if requested not in all_valid and script_stem not in all_valid:
+        raise HTTPException(status_code=400, detail=f"Invalid strategy. Choose from: {', '.join(all_valid)}")
 
     os.makedirs(SCRIPTS_DIR, exist_ok=True)
     os.makedirs(SCRIPT_CONF_DIR, exist_ok=True)
@@ -1016,17 +1026,17 @@ async def switch_strategy(body: StrategySwitchInput,
         yaml.dump({"script_file_name": script_file}, f, default_flow_style=False)
 
     # Persist the user's saved settings into the strategy config so the bot
-    # enforces them (e.g. min_profitability as a fraction, order_amount_usd).
+    # enforces them (e.g. min_profitability as a fraction, task_amount_usd).
     applied_settings: dict = {}
     cfg_path = os.path.join(SCRIPT_CONF_DIR, conf_file)
     with open(cfg_path, "w") as f:
         config_data = {"script_file_name": script_file}
-        if strategy_name in V2_STRATEGIES:
-            config_data.update(V2_STRATEGIES[strategy_name])
-        if strategy_name == "SmallBudgetTriangularArb":
+        if config_key in V2_STRATEGIES:
+            config_data.update(V2_STRATEGIES[config_key])
+        if config_key == "SmallBudgetTriangularArb":
             try:
                 from crypto_pulse.services.strategy_settings import get_strategy_settings
-                saved = get_strategy_settings(strategy_name)
+                saved = get_strategy_settings(config_key)
                 config_data["min_profitability"] = round(saved["min_profitability_pct"] / 100.0, 6)
                 config_data["order_amount_usd"] = round(saved["order_amount_usd"], 6)
                 applied_settings = {
@@ -1035,40 +1045,41 @@ async def switch_strategy(body: StrategySwitchInput,
                     "taker_fee_pct": saved["taker_fee_pct"],
                 }
             except Exception as e:
-                logger.warning(f"Could not apply saved settings for {strategy_name}: {e}")
+                logger.warning(f"Could not apply saved settings for {config_key}: {e}")
         yaml.dump(config_data, f, default_flow_style=False)
 
     # Report which exchanges the strategy needs vs. which are connected, so a
     # switch to a multi-exchange strategy never silently fails on missing keys.
-    exchange_note = _required_exchange_check(strategy_name)
+    exchange_note = _required_exchange_check(config_key)
 
-    # Stop current strategy, then start new one via the MQTT bridge RPC.
+    # Stop current strategy, then start new one via the MQTT bridge RPC. The
+    # engine stop is asynchronous and can out-last the MQTT response, so wait
+    # for the bridge to confirm no strategy is running before starting.
     mqtt = get_mqtt_client()
-    stop_res = await mqtt.send_command("stop", strategy_name=strategy_name, timeout=30)
-    await asyncio.sleep(2)
-    start_res = await mqtt.send_command("start", strategy_name=strategy_name,
-                                        conf=conf_file, timeout=90)
+    stop_res = await mqtt.send_command("stop", strategy_name=requested, timeout=90)
+    stop_confirmed = await _wait_mqtt_not_running(mqtt, deadline_seconds=60)
+    _MQTT_STATUS_CACHE.clear()
+
+    start_res = await mqtt.send_command("start", strategy_name=requested,
+                                        conf=conf_file, timeout=120)
 
     # The fork's start bridge returns 200 even when the strategy fails to load
-    # (start_check swallows errors), so verify via a follow-up status command.
-    ok = False
-    detail = start_res.get("msg") or stop_res.get("msg") or ""
-    await asyncio.sleep(3)
-    status_res = await mqtt.send_command("status", strategy_name=strategy_name, timeout=30)
-    status_ok = status_res.get("ok", False)
-    running_msg = (status_res.get("msg") or "").strip()
-    if status_ok:
-        ok = True
-    else:
-        detail = running_msg or detail or "Strategy did not start (no strategy is running)."
-        logger.warning(f"Strategy {strategy_name} reported success but status check failed: {running_msg}")
-    logger.info(f"Switched active strategy to {strategy_name} "
+    # (start_check swallows errors), so poll the status bridge until the NEW
+    # strategy (matching this script stem) actually reports running — a stale
+    # status from a still-winding-down previous strategy is not accepted.
+    verify_msg = await _wait_mqtt_running(mqtt, script_stem, deadline_seconds=120)
+
+    ok = bool(verify_msg)
+    detail = verify_msg or start_res.get("msg") or stop_res.get("msg") or ""
+    if not ok:
+        logger.warning(f"Strategy {requested} reported success but status check failed: {detail}")
+    logger.info(f"Switched active strategy to {requested} "
                 f"(stop_status={stop_res.get('status')}, start_status={start_res.get('status')}, "
-                f"verify_status={status_res.get('status')})")
+                f"stop_confirmed={stop_confirmed}, verified={bool(verify_msg)})")
     return {
         "status": "SUCCESS" if ok else "FAILED",
-        "strategy": strategy_name,
-        "message": f"Switched to {strategy_name}." if ok else f"Failed to start {strategy_name}.",
+        "strategy": requested,
+        "message": f"Switched to {requested}." if ok else f"Failed to start {requested}.",
         "detail": detail[:500] if detail else None,
         "applied_settings": applied_settings or None,
         "exchange_check": exchange_note,
@@ -1119,6 +1130,41 @@ def _required_exchange_check(strategy_name: str) -> dict:
 
 _MQTT_STATUS_CACHE: dict = {}
 _MQTT_STATUS_INFLIGHT: "asyncio.Lock | None" = None
+
+
+async def _wait_mqtt_not_running(mqtt, deadline_seconds: float = 60.0) -> bool:
+    """Poll the status bridge until it confirms no strategy is running.
+
+    Used between stop and start so the start never races a still-winding-down
+    engine (which would reply "already running"). Returns True only when the
+    bridge explicitly reports no strategy; transient errors keep polling.
+    """
+    deadline = time.time() + deadline_seconds
+    while time.time() < deadline:
+        mqtt_status = await mqtt.send_command("status", strategy_name="", timeout=5, retries=0)
+        msg = (mqtt_status.get("msg") or "").strip()
+        if "No strategy is currently running" in msg:
+            return True
+        await asyncio.sleep(2)
+    return False
+
+
+async def _wait_mqtt_running(mqtt, strategy_stem: str, deadline_seconds: float = 120.0) -> str:
+    """Poll the status bridge until the expected strategy reports running.
+
+    Returns the verification message, or "" on deadline expiry. A stale status
+    that still reports a winding-down PREVIOUS strategy is not accepted, so the
+    result authoritatively proves the NEW strategy took over.
+    """
+    deadline = time.time() + deadline_seconds
+    expected = f"[strategy={strategy_stem}]"
+    while time.time() < deadline:
+        mqtt_status = await mqtt.send_command("status", strategy_name="", timeout=5, retries=0)
+        msg = (mqtt_status.get("msg") or "").strip()
+        if mqtt_status.get("ok") and expected in msg:
+            return msg
+        await asyncio.sleep(2)
+    return ""
 
 
 async def _mqtt_running_check() -> bool:

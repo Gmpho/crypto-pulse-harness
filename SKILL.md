@@ -15,3 +15,5 @@ description: Self-learned market heuristics and execution rules for Crypto Pulse
 
 - [Regime] HALTED_BEAR_REGIME_0.67
 - [Regime] HALTED_BEAR_REGIME_0.5
+- [Regime] HALTED_BEAR_REGIME_0.33
+- [Regime] HALTED_BEAR_REGIME_0.56
