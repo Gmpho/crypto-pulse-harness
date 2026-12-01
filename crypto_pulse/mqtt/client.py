@@ -59,6 +59,13 @@ class MQTTHummingbotClient:
         try:
             self._client = mqtt.Client(client_id="crypto-pulse-api", protocol=mqtt.MQTTv311)
 
+            # Authenticate when the broker requires it. Without credentials the
+            # broker rejects the connection, which is the intended fail-closed
+            # behaviour (see mosquitto/config/mosquitto.conf).
+            if settings.mqtt_username:
+                self._client.username_pw_set(settings.mqtt_username, settings.mqtt_password or None)
+                self._sync_hummingbot_conf()
+
             self._client.on_connect = self._on_connect
             self._client.on_disconnect = self._on_disconnect
             self._client.on_message = self._on_message
@@ -106,6 +113,34 @@ class MQTTHummingbotClient:
 
     def _prefix(self) -> str:
         return f"{self.namespace}/{self.instance_id}"
+
+    def _sync_hummingbot_conf(self) -> None:
+        """Write the broker credentials into Hummingbot's conf_client.yml.
+
+        Hummingbot's MQTT bridge reads static YAML (it does not interpolate env
+        vars), so the API pushes the same username/password it connects with.
+        Best-effort: a read-only or missing file must not break the API.
+        """
+        path = os.path.join(
+            os.getcwd(), "hummingbot_files", "hummingbot_conf", "conf_client.yml"
+        )
+        if not os.path.exists(path):
+            return
+        try:
+            import yaml
+
+            with open(path, "r", encoding="utf-8") as f:
+                conf = yaml.safe_load(f) or {}
+            bridge = conf.setdefault("mqtt_bridge", {})
+            bridge["mqtt_username"] = settings.mqtt_username
+            bridge["mqtt_password"] = settings.mqtt_password
+            tmp = f"{path}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                yaml.safe_dump(conf, f, sort_keys=False)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Could not sync MQTT credentials into conf_client.yml: %s", e)
 
     # ------------------------------------------------------------------ #
     # Command RPC

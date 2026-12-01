@@ -37,12 +37,15 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+_cors_origins = [o.strip() for o in (settings.cors_origins or "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins,
+    # A wildcard origin cannot be combined with credentials (and would let any
+    # site replay a user's session). Only enable credentials for explicit origins.
+    allow_credentials="*" not in _cors_origins,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-API-Key", "X-User-Token", "Authorization"],
 )
 
 # Per-client-IP rate limiting — added last so it runs first (innermost wrapper).

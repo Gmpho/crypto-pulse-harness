@@ -93,7 +93,7 @@ async def test_run_backtest():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         resp = await client.post(
             "/api/v1/backtest/run",
-            json={"strategy_id": "ma_crossover", "initial_capital": 10000, "days": 7, "base_price": 94250},
+            json={"strategy_id": "ma_crossover", "initial_capital": 10000, "days": 7, "base_price": 94250, "data_source": "synthetic"},
         )
         assert resp.status_code == 200
         data = resp.json()

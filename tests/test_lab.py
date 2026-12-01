@@ -176,7 +176,7 @@ def test_lab_strategies_public(client):
 
 def test_lab_run_requires_api_key(client):
     resp = client.post("/api/v1/lab/run", json={"coin_id": "bitcoin", "strategy_id": "ma_crossover"})
-    assert resp.status_code == 422  # missing required X-API-Key header
+    assert resp.status_code == 401  # missing required credentials
 
 
 def test_lab_run_wrong_api_key(client):
@@ -203,7 +203,7 @@ def test_lab_run_happy_path(client):
 
 def test_lab_reset_requires_auth(client):
     resp = client.post("/api/v1/lab/reset")
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 def test_lab_reset_happy_path(client):
@@ -219,7 +219,7 @@ def test_lab_reset_happy_path(client):
 
 def test_lab_history_requires_auth(client):
     resp = client.get("/api/v1/lab/history")
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 def test_lab_history_happy_path(client):
@@ -241,6 +241,7 @@ class FakeMarketHistory:
 
     async def fetch_market_history(self, coin_id, days):
         return {
+            "status": "SUCCESS",
             "coin": coin_id,
             "days": days,
             "prices": [[i * 3600 * 1000, 100.0 + i] for i in range(40)],

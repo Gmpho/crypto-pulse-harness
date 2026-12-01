@@ -210,28 +210,38 @@ def test_auth_from_token_missing_rejected():
 
 # ── API-level RLS ───────────────────────────────────────────────────────────
 
-def test_issue_token_endpoint_mints_for_requested_user():
+def test_issue_token_endpoint_mints_for_configured_user():
     res = client.post(
         "/api/v1/auth/issue-token",
-        json={"user_id": "alice", "role": "user"},
+        json={},
         headers={"X-API-Key": settings.api_secret_key},
     )
     assert res.status_code == 200
-    assert res.json()["user_id"] == "alice"
-    verify_user_token(res.json()["token"])
+    body = res.json()
+    assert body["user_id"] == settings.app_user_id
+    assert body["role"] == "user"
+    verify_user_token(body["token"])
 
 
-def test_issue_token_rejects_admin_role_from_user_token():
+def test_issue_token_rejects_arbitrary_user_id():
+    res = client.post(
+        "/api/v1/auth/issue-token",
+        json={"user_id": "alice"},
+        headers={"X-API-Key": settings.api_secret_key},
+    )
+    assert res.status_code == 403
+
+
+def test_issue_token_cannot_self_escalate_to_admin():
     """A client minting with the shared API key cannot self-escalate to admin."""
     res = client.post(
         "/api/v1/auth/issue-token",
-        json={"user_id": "1", "role": "admin"},
+        json={"user_id": settings.app_user_id, "role": "admin"},
         headers={"X-API-Key": settings.api_secret_key},
     )
-    # role=admin is allowed at the endpoint (it's how admins authenticate),
-    # but the frontend only mints role=user. Verify a user token cannot
-    # impersonate: endpoint behavior is validated in rls itself.
+    # ``role`` is no longer part of the request contract; the server derives it
+    # from ADMIN_USER_IDS only.
     assert res.status_code == 200
     user_id, role = verify_user_token(res.json()["token"])
-    assert user_id == "1"
-    assert role == "admin"
+    assert user_id == settings.app_user_id
+    assert role == "user"

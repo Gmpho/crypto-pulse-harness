@@ -32,7 +32,26 @@ DEFAULT_KDF = "pbkdf2"
 
 
 def get_password() -> str:
-    return os.environ.get("HUMMINGBOT_PASSWORD", "crypto_pulse_secure_pass_2026")
+    """Return the Hummingbot config password.
+
+    No default is allowed: a hardcoded password would let anyone with a copy of
+    this source decrypt every tenant's connector file. ``HUMMINGBOT_PASSWORD``
+    must be set (and must match the value Hummingbot itself uses).
+    """
+    password = os.environ.get("HUMMINGBOT_PASSWORD", "")
+    if not password:
+        # pydantic-settings reads .env into the Settings object, not os.environ.
+        try:
+            from crypto_pulse.config.settings import settings
+
+            password = settings.hummingbot_password or ""
+        except Exception:
+            password = ""
+    if not password:
+        raise RuntimeError(
+            "HUMMINGBOT_PASSWORD is not set; refusing to encrypt/decrypt connector secrets"
+        )
+    return password
 
 
 def _create_v3_keyfile_json(message_to_encrypt: bytes, password: bytes,

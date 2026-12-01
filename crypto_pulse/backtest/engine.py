@@ -40,7 +40,10 @@ class BacktestEngine:
         approximations so downstream strategies and metrics work unchanged.
         """
         if not prices:
-            return self.generate_synthetic_ohlcv(days=30, base_price=94250.0)
+            raise ValueError(
+                "No real market prices available; refusing to synthesize OHLCV "
+                "for a market-data backtest"
+            )
 
         closes = pd.Series([float(p[1]) for p in prices])
         timestamps = [p[0] for p in prices]

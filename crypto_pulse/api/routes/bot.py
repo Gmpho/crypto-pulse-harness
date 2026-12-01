@@ -1,9 +1,11 @@
 """Bot control and configuration endpoints."""
 
 import logging
+from typing import Optional
 from fastapi import APIRouter, HTTPException, Body, Depends
 from crypto_pulse.config.settings import settings
 from crypto_pulse.api.middleware.auth import require_api_key
+from crypto_pulse.api.middleware.rls_auth import optional_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["bot"])
@@ -53,15 +55,42 @@ async def bot_config():
 
 
 @router.post("/bot/run", dependencies=[Depends(require_api_key)])
-async def run_bot(symbol: str = Body(default="BTCUSDT"), mode: str = Body(default="paper")):
+async def run_bot(
+    symbol: str = Body(default="BTCUSDT"),
+    mode: Optional[str] = Body(default=None),
+    confirm_live: bool = Body(default=False),
+    _user: dict = Depends(optional_user),
+):
+    """Run one swarm iteration.
+
+    The execution mode is server-controlled. A request may only run the mode
+    the deployment is configured for; anything else is rejected. Live mode
+    additionally requires an admin token *and* explicit ``confirm_live=true``,
+    so a browser cannot flip a paper deployment into real trading.
+    """
+    requested = (mode or settings.mode).lower()
+    if requested not in ("paper", "backtest", "live"):
+        raise HTTPException(status_code=400, detail=f"Unknown mode: {requested}")
+    if requested != settings.mode:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Mode override denied: server is configured for '{settings.mode}'",
+        )
+    if requested == "live":
+        if (_user or {}).get("role") != "admin" or not confirm_live:
+            raise HTTPException(
+                status_code=403,
+                detail="Live execution requires an admin token and confirm_live=true",
+            )
+
     from crypto_pulse.bot import CryptoPulseBot
-    bot = CryptoPulseBot(mode=mode, symbol=symbol)
+    bot = CryptoPulseBot(mode=requested, symbol=symbol)
     try:
         result = await bot.run_single_iteration()
         return {
             "status": "completed",
             "symbol": symbol,
-            "mode": mode,
+            "mode": requested,
             "receipt": result.get("execution_receipt", "COMPLETED"),
             "regime": result.get("market_regime", "unknown"),
             "working_memory_count": len(result.get("working_memory", [])),

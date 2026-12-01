@@ -65,7 +65,7 @@ def test_generate_vision_success_strips_think_blocks():
     with patch("httpx.Client", return_value=client):
         resp = router.generate_vision("sys", "user", "aGVsbG8=", "image/png")
     assert resp.provider == "groq"
-    assert resp.model_used == "qwen/qwen3.6-27b"
+    assert resp.model_used == "qwen/qwen3.8-27b"
     assert "<think>" not in resp.content
     assert "The image is red." in resp.content
     assert resp.tokens_in == 100
@@ -78,7 +78,7 @@ def test_generate_vision_builds_data_uri_payload():
     with patch("httpx.Client", return_value=client):
         router.generate_vision("sys", "user", "aGVsbG8=", "image/png")
     _, _, payload = client.calls[0]
-    assert payload["model"] == "qwen/qwen3.6-27b"
+    assert payload["model"] == "qwen/qwen3.8-27b"
     content = payload["messages"][1]["content"]
     assert content[0]["type"] == "text"
     assert content[1]["type"] == "image_url"

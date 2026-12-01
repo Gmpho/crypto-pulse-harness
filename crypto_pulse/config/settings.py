@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     )
 
     # Coinbase x402 Protocol / Agentic Wallet
-    x402_enabled: bool = Field(default=True, description="Enable Coinbase x402 payments")
+    x402_enabled: bool = Field(default=False, description="Enable Coinbase x402 payments (off by default; never auto-pays without a real 402 challenge)")
     cdp_api_key_id: str = Field(default="", description="CDP API Key ID")
     cdp_api_key_secret: str = Field(default="", description="CDP API Key Secret")
     cdp_wallet_secret: str = Field(default="", description="CDP Wallet Secret")
@@ -82,7 +82,16 @@ class Settings(BaseSettings):
 
     # Bring Your Own Keys (BYOK) & Multi-Tenant Security
     vault_master_key: str = Field(default="", description="Master base64 AES key for BYOK key vault")
+    vault_store_path: str = Field(
+        default="vault_store.json",
+        description="Path for the encrypted BYOK vault (written atomically, mode 0600)",
+    )
     byok_enabled: bool = Field(default=True, description="Enable multi-tenant BYOK credentials")
+
+    # BYOK vault / Hummingbot credential encryption
+    hummingbot_password: str = Field(
+        default="", description="Hummingbot CONFIG_PASSWORD used to encrypt connector secrets"
+    )
 
     # Dynamic Universal Token Indexer
     token_index_ttl_seconds: int = Field(default=900, description="Token index cache TTL in seconds")
@@ -101,10 +110,19 @@ class Settings(BaseSettings):
     # API Secret Key (shared token for write-endpoint protection)
     api_secret_key: str = Field(default="", description="Shared API key for sensitive endpoint auth")
 
+    # Identity minting. The demo frontend is single-user; ``app_user_id`` is the
+    # only identity it may mint a token for. Deployments that add a real login
+    # flow can override this. Comma-separated ``admin_user_ids`` are the only
+    # identities allowed to receive role=admin (and therefore run live mode).
+    app_user_id: str = Field(default="1", description="Application user id minted for browser sessions")
+    admin_user_ids: str = Field(default="", description="Comma-separated user ids allowed role=admin")
+
     # MQTT / Hummingbot Remote Control
     mqtt_broker: str = Field(default="mosquitto", description="MQTT broker hostname")
     mqtt_port: int = Field(default=1883, description="MQTT broker port")
     mqtt_namespace: str = Field(default="hbot", description="MQTT topic namespace")
+    mqtt_username: str = Field(default="hbot", description="MQTT broker username")
+    mqtt_password: str = Field(default="", description="MQTT broker password (required by mosquitto)")
 
     # Paper Lab (isolated admin sandbox — never touches live pipeline)
     paper_lab_enabled: bool = Field(
@@ -121,6 +139,13 @@ class Settings(BaseSettings):
     )
     paper_lab_state_file: str = Field(
         default="lab_paper_account.json", description="JSON snapshot path for the paper account"
+    )
+
+    # CORS. Empty means same-origin only (the frontend proxies /api through
+    # nginx, so no cross-origin access is needed). Comma-separate explicit
+    # origins to allow others; "*" is supported but disables credentials.
+    cors_origins: str = Field(
+        default="", description="Comma-separated allowed CORS origins (empty = same-origin only)"
     )
 
     # API Rate Limiting

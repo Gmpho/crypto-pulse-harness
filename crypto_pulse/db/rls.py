@@ -117,13 +117,24 @@ def _user_scope_of(table: str) -> Optional[str]:
 
 
 def _owner_value(table: str) -> Optional[str]:
-    """Return the current user's id used to scope `table`, or None if unscoped/anon."""
+    """Return the current user's id used to scope `table`, or None if unscoped.
+
+    For user-scoped tables, an anonymous request is a hard error rather than an
+    "unscoped" read. Returning ``None`` here used to turn a missing identity
+    into a ``SELECT`` with no ``WHERE`` clause, which leaked every tenant's
+    rows. Admin sessions still bypass scoping deliberately.
+    """
     scope_col = _user_scope_of(table)
     if scope_col is None:
         return None
     if is_admin():
         return None  # admin bypasses row scoping
-    return get_current_user()
+    current = get_current_user()
+    if current is None:
+        raise RLSError(
+            f"Anonymous request cannot access user-scoped table '{table}'"
+        )
+    return current
 
 
 def assert_can_access(table: str, row_owner_id: Any) -> None:

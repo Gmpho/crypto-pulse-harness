@@ -55,6 +55,10 @@ class BotState(BaseModel):
     liquidation_bias: str = Field(default="NEUTRAL")
     x402_paid: bool = Field(default=False)
     x402_receipt: str = Field(default="")
+    x402_challenge: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Real HTTP 402 challenge to settle; None means no payment is due",
+    )
     risk_verdict: str = Field(default="")
     risk_adjusted_params: Dict[str, Any] = Field(default_factory=dict)
     binance_order_id: str = Field(default="")

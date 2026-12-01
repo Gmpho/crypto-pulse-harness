@@ -15,11 +15,14 @@ class BinanceMCPServer:
     never see raw credentials.
     """
 
-    def __init__(self, api_key: str = "", secret_key: str = "", mode: str = "paper"):
+    def __init__(self, api_key: str = "", secret_key: str = "", mode: str = "paper",
+                 paper_balance_usd: float = 1000.0):
         self.api_key = api_key
         self.secret_key = secret_key
         self.mode = mode
         self.base_url = "https://api.binance.com"
+        # Simulation-only balance. NEVER used when mode == "live".
+        self.paper_balance_usd = paper_balance_usd
 
     def _generate_signature(self, query_string: str) -> str:
         if not self.secret_key:
@@ -30,6 +33,61 @@ class BinanceMCPServer:
             hashlib.sha256,
         ).hexdigest()
 
+    @staticmethod
+    def _error(status: str, message: str, **extra: Any) -> Dict[str, Any]:
+        """Build an explicit non-success receipt. Never masquerade as a fill."""
+        return {"status": status, "message": message, "order_id": "", **extra}
+
+    async def fetch_available_balance_usd(self) -> Dict[str, Any]:
+        """Return the spendable USDT balance from the real account in live mode.
+
+        In paper/backtest mode a clearly-labelled simulated balance is returned.
+        Any live-mode failure is returned as an error so the risk gate can reject
+        the trade instead of assuming a fictitious balance.
+        """
+        if self.mode != "live":
+            return {
+                "status": "SUCCESS",
+                "mode": "PAPER_TRADING",
+                "available_balance_usd": float(self.paper_balance_usd),
+            }
+
+        if not self.api_key or not self.secret_key:
+            return self._error(
+                "CONFIG_ERROR",
+                "Live mode requires BINANCE_API_KEY and BINANCE_SECRET_KEY",
+                available_balance_usd=0.0,
+            )
+
+        params = f"timestamp={int(time.time() * 1000)}&recvWindow=5000"
+        url = f"{self.base_url}/api/v3/account?{params}&signature={self._generate_signature(params)}"
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as http_client:
+                resp = await http_client.get(url, headers={"X-MBX-APIKEY": self.api_key})
+                if resp.status_code != 200:
+                    return self._error(
+                        "API_ERROR",
+                        f"Binance account query failed {resp.status_code}: {resp.text[:300]}",
+                        available_balance_usd=0.0,
+                    )
+                data = resp.json()
+                free = sum(
+                    float(b.get("free", 0.0))
+                    for b in data.get("balances", [])
+                    if b.get("asset") == "USDT"
+                )
+                return {
+                    "status": "SUCCESS",
+                    "mode": "LIVE",
+                    "available_balance_usd": free,
+                }
+        except Exception as e:
+            return self._error(
+                "API_ERROR",
+                f"Binance account query exception: {e}",
+                available_balance_usd=0.0,
+            )
+
     async def execute_trade_order(
         self, symbol: str, side: str, quantity: float, target_price: float
     ) -> Dict[str, Any]:
@@ -38,7 +96,15 @@ class BinanceMCPServer:
             f"[BINANCE MCP EXECUTION] mode={self.mode} {side} {quantity} {symbol} @ ${target_price:,.2f}"
         )
 
-        if self.mode == "live" and self.api_key and self.secret_key:
+        if self.mode == "live" and not (self.api_key and self.secret_key):
+            # FAIL CLOSED: a misconfigured live trader must never silently
+            # "succeed" in paper mode.
+            return self._error(
+                "CONFIG_ERROR",
+                "Live mode requested but Binance credentials are missing",
+            )
+
+        if self.mode == "live":
             try:
                 from binance.spot import Spot
                 client = Spot(key=self.api_key, secret=self.secret_key)
@@ -84,9 +150,15 @@ class BinanceMCPServer:
                             }
                 except Exception as e:
                     logging.error(f"Live Binance execution exception: {e}")
+                    return self._error("API_ERROR", f"Live order transport failure: {e}")
+            except ImportError as e:
+                logging.error(f"Binance connector unavailable: {e}")
+                return self._error("CONFIG_ERROR", f"binance-connector unavailable: {e}")
             except Exception as e:
                 logging.error(f"Binance Connector Spot execution exception: {e}")
+                return self._error("API_ERROR", f"Live order rejected by Binance: {e}")
 
+        # Only paper/backtest modes reach this point.
         simulated_id = f"SIM_{int(time.time() * 1000)}"
         return {
             "status": "SUCCESS",
@@ -108,7 +180,13 @@ class BinanceMCPServer:
             f"[BINANCE MCP MARKET] mode={self.mode} {side} {quantity} {symbol}"
         )
 
-        if self.mode == "live" and self.api_key and self.secret_key:
+        if self.mode == "live" and not (self.api_key and self.secret_key):
+            return self._error(
+                "CONFIG_ERROR",
+                "Live mode requested but Binance credentials are missing",
+            )
+
+        if self.mode == "live":
             timestamp = int(time.time() * 1000)
             params = f"symbol={symbol}&side={side}&type=MARKET&quantity={quantity}&timestamp={timestamp}"
             signature = self._generate_signature(params)
@@ -141,7 +219,9 @@ class BinanceMCPServer:
                         }
             except Exception as e:
                 logging.error(f"Live Binance market order exception: {e}")
+                return self._error("API_ERROR", f"Live market order transport failure: {e}")
 
+        # Only paper/backtest modes reach this point.
         simulated_id = f"SIM_MARKET_{int(time.time() * 1000)}"
         return {
             "status": "SUCCESS",

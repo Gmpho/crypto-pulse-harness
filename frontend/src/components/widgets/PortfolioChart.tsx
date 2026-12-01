@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
 import type { PortfolioResponse, PortfolioPosition } from '../../lib/api';
+import { apiFetch } from '../../lib/api';
 
 const COLORS = [
   '#22d3ee', '#34d399', '#a78bfa', '#fb7185', '#fbbf24',
@@ -19,7 +20,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({ height = 280, on
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/v1/market/portfolio') // relative path → nginx injects X-API-Key
+    apiFetch('/api/v1/market/portfolio') // sends the signed X-User-Token
       .then((r) => {
         if (!r.ok) throw new Error(`API ${r.status}`);
         return r.json();

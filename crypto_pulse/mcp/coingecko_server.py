@@ -142,6 +142,49 @@ class CoinGeckoMCPServer:
             "prices": prices,
         }
 
+    async def fetch_ohlcv(
+        self, symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 30
+    ) -> Dict[str, Any]:
+        """Fetch REAL OHLCV candles from the public Binance klines endpoint.
+
+        No synthetic fallback: a missing/failed candle feed must stop the
+        strategy, never invent a price series to trade on.
+        """
+        url = "https://api.binance.com/api/v3/klines"
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.get(
+                    url,
+                    params={"symbol": symbol.upper(), "interval": interval, "limit": limit},
+                )
+                if resp.status_code == 200:
+                    rows = resp.json()
+                    if rows and isinstance(rows, list):
+                        return {
+                            "status": "SUCCESS",
+                            "symbol": symbol.upper(),
+                            "interval": interval,
+                            "candles": [
+                                {
+                                    "open_time": int(r[0]),
+                                    "open": float(r[1]),
+                                    "high": float(r[2]),
+                                    "low": float(r[3]),
+                                    "close": float(r[4]),
+                                    "volume": float(r[5]),
+                                }
+                                for r in rows
+                            ],
+                        }
+        except Exception as e:
+            logger.warning(f"Binance klines failed for {symbol}: {e}")
+        return {
+            "status": "ERROR",
+            "symbol": symbol.upper(),
+            "message": "Real OHLCV unavailable — refusing to fabricate a price series",
+            "candles": [],
+        }
+
     async def fetch_geckoterminal_new_pools(self, network: str = "solana") -> Dict[str, Any]:
         """Fetches newly created DEX liquidity pools on GeckoTerminal (Solana, Base, ETH, etc.)."""
         url = f"{self.geckoterminal_base_url}/networks/{network}/new_pools"

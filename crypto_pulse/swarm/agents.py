@@ -4,8 +4,8 @@ Topology: RegimeFilter → Strategist → RiskManager → x402Payer → BinanceE
 """
 
 import logging
-import random
-from typing import Dict, Any, List
+import re
+from typing import Dict, Any, List, Optional
 
 from crypto_pulse.swarm.state import BotState, TradeOrderProposal, MultiPairScanResult
 from crypto_pulse.context.compactor import compact_market_payload
@@ -59,6 +59,17 @@ class SwarmAgents:
         self.strategy = EnsembleStrategy()
         self.triangular_scanner = TriangularArbitrageScanner(starting_capital_usd=30.0)
 
+    @staticmethod
+    def _parse_llm_side(content: str) -> Optional[str]:
+        """Extract the LLM's SIDE decision. No parseable decision -> no trade."""
+        if not content:
+            return None
+        match = re.search(r"\bSIDE\s*[:=]\s*(BUY|SELL|HOLD)\b", content, re.IGNORECASE)
+        if match:
+            return match.group(1).upper()
+        # Accept a bare direction only when it is the entire short response.
+        bare = content.strip().upper()
+        return bare if bare in ("BUY", "SELL", "HOLD") else None
 
     # ──────────────────────────────────────────────
     # NODE 1: RegimeFilter — Pre-trade market regime gate
@@ -137,15 +148,19 @@ class SwarmAgents:
 
             compacted = compact_market_payload(raw)
             trend = raw.get("trend", "NEUTRAL")
+            symbol = SYMBOL_MAP.get(coin_id, f"{coin_id.upper()}USDT")
 
-            df = pd.DataFrame({
-                "close": [price * (1.0 + (i * 0.001 * (-1 if i % 2 == 0 else 1))) for i in range(30)]
-            })
+            # Real candles only. If the feed is unavailable we skip the coin
+            # instead of inventing a price series to trade on.
+            ohlcv = await self.coingecko_mcp.fetch_ohlcv(symbol=symbol)
+            if ohlcv.get("status") != "SUCCESS" or not ohlcv.get("candles"):
+                logger.warning(f"Skipping {symbol}: no real OHLCV available")
+                continue
+            df = pd.DataFrame(ohlcv["candles"])
             signal, confidence, meta = self.strategy.evaluate(df)
 
             multi_results.append(MultiPairScanResult(
-                symbol=SYMBOL_MAP.get(coin_id, f"{coin_id.upper()}USDT"),
-                price_usd=price, signal=signal, confidence=confidence,
+                symbol=symbol, price_usd=price, signal=signal, confidence=confidence,
                 volume_24h=raw.get("24h_volume", 0), trend=trend,
             ))
 
@@ -191,18 +206,33 @@ class SwarmAgents:
         llm_response = self.llm_router.generate(system_prompt, user_prompt)
         logger.info(f"Strategist LLM used: {llm_response.provider} ({llm_response.latency_ms}ms)")
 
-        proposal, _, meta = self.strategy.evaluate(pd.DataFrame({
-            "close": [raw_primary.get("price_usd", 94250) * (1 + i * 0.001 * (-1 if i % 2 == 0 else 1))
-                      for i in range(30)]
-        }))
-        price = raw_primary.get("price_usd", 94250.0)
-        quantity = round(max(50.0, min(self.verifier.max_allocation_usd / 2, price)) / price, 6)
+        # The LLM's decision is authoritative. If it cannot produce a parseable
+        # SIDE, the safe outcome is no trade — not a fallback to a synthetic
+        # indicator signal.
+        llm_side = self._parse_llm_side(llm_response.content)
+        if llm_side is None or llm_side == "HOLD":
+            state.working_memory.append({
+                "step": state.harness.step_count, "node": "Strategist",
+                "observation": "LLM returned no actionable SIDE — holding",
+            })
+            return {"multi_pair_results": multi_results, "harness": state.harness,
+                    "working_memory": state.working_memory, "next_node": "END",
+                    "is_complete": True, "execution_receipt": "NO_LLM_DECISION"}
+
+        price = raw_primary.get("price_usd", 0.0)
+        if price <= 0:
+            return {"multi_pair_results": multi_results, "harness": state.harness,
+                    "working_memory": state.working_memory, "next_node": "END",
+                    "is_complete": True, "execution_receipt": "ABORTED: Invalid market price"}
+
+        notional_usd = min(50.0, self.verifier.max_allocation_usd * 0.5)
+        quantity = round(notional_usd / price, 6)
 
         trade = TradeOrderProposal(
-            symbol=state.selected_pair, side=proposal if proposal in ("BUY", "SELL") else top.signal,
+            symbol=state.selected_pair, side=llm_side,
             quantity=quantity, target_price=price,
             confidence_score=top.confidence,
-            reasoning=llm_response.content[:200] or f"Strategy signal: {top.signal} ({top.confidence})",
+            reasoning=llm_response.content[:200],
         )
         state.proposed_order = trade
         state.working_memory.append({
@@ -226,7 +256,20 @@ class SwarmAgents:
                     "execution_receipt": "ABORTED: No proposal"}
 
         price = state.raw_market_snapshot.get("price_usd", proposal.target_price)
-        balance = 1000.0
+
+        # Real account balance in live mode; a clearly-labelled simulation only
+        # in paper/backtest. Never assume a fictitious $1000 in live trading.
+        balance_info = await self.binance_mcp.fetch_available_balance_usd()
+        if balance_info.get("status") != "SUCCESS":
+            reason = balance_info.get("message", "unknown balance error")
+            state.working_memory.append({
+                "step": state.harness.step_count, "node": "RiskManager",
+                "observation": f"REJECTED: balance unavailable: {reason}",
+            })
+            return {"risk_verdict": f"REJECTED: balance unavailable: {reason}",
+                    "working_memory": state.working_memory, "next_node": "END",
+                    "is_complete": True, "execution_receipt": f"RISK_REJECTED: balance unavailable: {reason}"}
+        balance = float(balance_info["available_balance_usd"])
 
         if proposal.side == "EXECUTE_TRIANGULAR_ARBITRAGE" and state.triangular_opportunity:
             opp = state.triangular_opportunity
@@ -269,7 +312,33 @@ class SwarmAgents:
     # ──────────────────────────────────────────────
     async def x402_payer_agent(self, state: BotState) -> Dict[str, Any]:
         logger.info("[A2A NODE 4] x402Payer activated.")
-        invoice = random.uniform(0.001, 0.01)
+        challenge = state.x402_challenge
+        if not challenge:
+            # No HTTP 402 challenge was received -> nothing to pay. Generating a
+            # random invoice would be spending real USDC for no service.
+            state.x402_paid = False
+            state.x402_receipt = "SKIPPED_NO_CHALLENGE"
+            state.working_memory.append({
+                "step": state.harness.step_count, "node": "x402Payer",
+                "observation": "x402: no 402 challenge received — payment skipped",
+            })
+            return {"x402_paid": False, "x402_receipt": state.x402_receipt,
+                    "working_memory": state.working_memory, "next_node": "BinanceExec"}
+
+        try:
+            invoice = float(challenge.get("amount_usdc", 0.0))
+        except (TypeError, ValueError):
+            invoice = 0.0
+        if invoice <= 0:
+            state.x402_paid = False
+            state.x402_receipt = "SKIPPED_INVALID_CHALLENGE"
+            state.working_memory.append({
+                "step": state.harness.step_count, "node": "x402Payer",
+                "observation": "x402: malformed 402 challenge — payment skipped",
+            })
+            return {"x402_paid": False, "x402_receipt": state.x402_receipt,
+                    "working_memory": state.working_memory, "next_node": "BinanceExec"}
+
         pay_result = await self.x402_client.process_x402_payment(invoice_amount_usdc=invoice)
 
         state.x402_paid = pay_result["status"] in ("PAID", "SIMULATED_X402_SETTLEMENT")
@@ -302,6 +371,16 @@ class SwarmAgents:
             )
             order_id = receipt.get("order_id", "N/A")
             fill_price = opp.get("starting_usd", 30.0)
+            if receipt.get("status") != "SUCCESS":
+                reason = receipt.get("message") or receipt.get("error") or "unknown execution error"
+                receipt_str = f"EXECUTION_FAILED: TRIANGULAR_ARB {reason}"
+                state.working_memory.append({
+                    "step": state.harness.step_count, "node": "BinanceExec",
+                    "observation": receipt_str,
+                })
+                return {"next_node": "END", "is_complete": True,
+                        "working_memory": state.working_memory,
+                        "execution_receipt": receipt_str}
             receipt_str = f"TRIANGULAR_ARB_SUCCESS: Receipt={receipt.get('receipt_hash', 'N/A')} LoopID={order_id}"
             state.binance_order_id = order_id
             state.binance_fill_price = fill_price
@@ -318,6 +397,20 @@ class SwarmAgents:
             symbol=proposal.symbol, side=proposal.side,
             quantity=qty, target_price=proposal.target_price,
         )
+
+        # Authoritative gate: only a real SUCCESS receipt may be reported as a
+        # filled order. API_ERROR / CONFIG_ERROR must never be labelled success.
+        if receipt.get("status") != "SUCCESS":
+            reason = receipt.get("message") or receipt.get("error") or "unknown execution error"
+            receipt_str = f"EXECUTION_FAILED: {reason}"
+            state.working_memory.append({
+                "step": state.harness.step_count, "node": "BinanceExec",
+                "observation": receipt_str,
+            })
+            logger.error(f"[A2A NODE 5] {receipt_str}")
+            return {"next_node": "END", "is_complete": True,
+                    "working_memory": state.working_memory,
+                    "execution_receipt": receipt_str}
 
         order_id = receipt.get("order_id", "N/A")
         fill_price = receipt.get("executed_price", proposal.target_price)

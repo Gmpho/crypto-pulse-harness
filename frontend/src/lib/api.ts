@@ -27,7 +27,7 @@ export async function ensureUserToken(): Promise<string> {
   const res = await fetch(`${API_BASE}/api/v1/auth/issue-token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: '1', role: 'user' }),
+    body: JSON.stringify({}),
   });
   if (!res.ok) {
     throw new ApiError(`Failed to obtain session token (${res.status})`, res.status);
@@ -107,8 +107,18 @@ async function fetchWithRetry(path: string, init?: RequestInit): Promise<Respons
   throw lastError || new Error('Request failed');
 }
 
-async function fetchJSON<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetchWithRetry(path, init);
+/**
+ * Auth-aware fetch for widgets that need the signed user token.
+ *
+ * Injects the cached ``X-User-Token`` and lazily mints one on a 401. This is
+ * required for endpoints protected by ``require_user`` now that nginx no
+ * longer injects the shared API key into every ``/api`` request.
+ */
+export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  return fetchWithRetry(path, init);
+}
+
+async function fetchJSON<T>(path: string, init?: RequestInit): Promise<T> {  const res = await fetchWithRetry(path, init);
   let body: unknown = null;
   try {
     body = await res.json();
@@ -495,10 +505,13 @@ export const api = {
   botStatus: () => fetchJSON('/api/v1/bot/status'),
   botConfig: () => fetchJSON('/api/v1/bot/config'),
 
-  runBot: (symbol = 'BTCUSDT', mode = 'paper') =>
+  runBot: (symbol = 'BTCUSDT', confirmLive = false) =>
     fetchJSON('/api/v1/bot/run', {
       method: 'POST',
-      body: JSON.stringify({ symbol, mode }),
+      // Execution mode is server-controlled (MODE env). Never send a mode
+      // override from the browser; live additionally needs an admin token plus
+      // this explicit confirmation flag.
+      body: JSON.stringify({ symbol, confirm_live: confirmLive }),
     }),
 
   memory: () => fetchJSON('/api/v1/memory'),

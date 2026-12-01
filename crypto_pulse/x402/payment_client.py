@@ -25,7 +25,7 @@ class X402PaymentClient:
         cdp_wallet_secret: str = "",
         network_id: str = "base-sepolia",
         wallet_address: str = "",
-        enabled: bool = True,
+        enabled: bool = False,
         max_payment_usdc: float = 0.1,
     ):
         self.cdp_api_key_id = cdp_api_key_id
@@ -182,5 +182,6 @@ class X402PaymentClient:
                 return {"status": "HTTP_ERROR", "code": resp.status_code}
             except Exception as e:
                 logger.warning(f"x402 request failed: {e}")
-                await self.process_x402_payment(0.001)
-                return {"status": "SIMULATED_X402_SETTLEMENT", "amount_paid_usdc": 0.001}
+                # Never report a simulated settlement for a request that never
+                # reached a 402 challenge — that would fabricate a payment.
+                return {"status": "HTTP_ERROR", "error": str(e)}

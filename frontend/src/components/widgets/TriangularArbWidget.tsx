@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, AlertTriangle } from 'lucide-react';
+import { apiFetch } from '../../lib/api';
 
 interface TripletOpportunity {
   is_opportunity: boolean;
@@ -56,7 +57,7 @@ export const TriangularArbWidget: React.FC = () => {
   useEffect(() => {
     // Hydrate the scanner controls from the user's saved strategy settings so
     // the same Minimum Target Profit / budget used by the bot drives the scan.
-    fetch('/api/v1/market/arbitrage/settings?strategy_name=SmallBudgetTriangularArb')
+    apiFetch('/api/v1/market/arbitrage/settings?strategy_name=SmallBudgetTriangularArb')
       .then((r) => r.json())
       .then((data) => {
         let budget = capitalUsd;

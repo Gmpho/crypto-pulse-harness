@@ -103,3 +103,11 @@ tmp/
 .tmp/
 scratch/
 
+
+# Runtime secrets/vault
+vault_store.json
+mosquitto/config/passwd
+lab_paper_account.json
+lab_paper_account*.json
+profit_ledger.jsonl
+profit_ledger*.jsonl

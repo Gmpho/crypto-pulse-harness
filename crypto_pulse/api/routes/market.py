@@ -3,19 +3,76 @@
 import asyncio
 import json
 import logging
+import os
+import re
+import shutil
 import time
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Depends
 from crypto_pulse.mcp.coingecko_server import CoinGeckoMCPServer, MOCK_PRICES
 from crypto_pulse.mcp.binance_futures_server import BinanceFuturesMCPServer
 from crypto_pulse.config.settings import settings
-from crypto_pulse.api.middleware.auth import require_api_key
-from crypto_pulse.api.middleware.rls_auth import optional_user
+from crypto_pulse.api.middleware.rls_auth import require_user
 from crypto_pulse.mqtt import get_mqtt_client
 from crypto_pulse.api.hummingbot_crypt import encrypt_secret_value, try_decrypt_secret_value
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["market"])
+
+# ── Per-tenant connector storage ────────────────────────────────────────────
+# Hummingbot reads `<exchange>_api_keys.yml` from a single global directory, so
+# writing every user's keys there leaked credentials across tenants. Keys are
+# now stored under `connectors/users/<user_id>/` and only the authenticated
+# user's files are synced into the runtime directory before the engine starts.
+
+def _connector_root() -> str:
+    return os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
+
+
+def _safe_user_segment(user_id: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", str(user_id or "")).strip("._")
+    return safe[:64] or "anonymous"
+
+
+def _user_connector_dir(user_id: str) -> str:
+    return os.path.join(_connector_root(), "users", _safe_user_segment(user_id))
+
+
+def _list_user_connectors(user_id: str) -> list[str]:
+    path = _user_connector_dir(user_id)
+    if not os.path.isdir(path):
+        return []
+    return sorted(
+        f[: -len("_api_keys.yml")]
+        for f in os.listdir(path)
+        if f.endswith("_api_keys.yml")
+    )
+
+
+def _sync_runtime_connectors(user_id: str) -> None:
+    """Make the runtime connector dir contain exactly this user's keys.
+
+    Hummingbot only understands one global connectors directory. Before writing
+    this user's keys we remove every previously synced key file so a different
+    tenant's credentials can never be picked up by the running engine.
+    """
+    root = _connector_root()
+    os.makedirs(root, exist_ok=True)
+    for fname in os.listdir(root):
+        if fname.endswith("_api_keys.yml"):
+            try:
+                os.remove(os.path.join(root, fname))
+            except OSError:
+                logger.warning("Could not remove stale connector file %s", fname)
+    src = _user_connector_dir(user_id)
+    if not os.path.isdir(src):
+        return
+    for fname in os.listdir(src):
+        if not fname.endswith("_api_keys.yml"):
+            continue
+        dst = os.path.join(root, fname)
+        shutil.copyfile(os.path.join(src, fname), dst)
+        os.chmod(dst, 0o600)
 
 TOP_COINS = ["bitcoin", "ethereum", "solana", "ripple", "cardano",
              "dogecoin", "avalanche-2", "polkadot", "chainlink", "polygon-ecosystem-token"]
@@ -181,15 +238,11 @@ async def _fetch_asset_usd_prices() -> dict:
     return prices
 
 
-@router.get("/market/portfolio", dependencies=[Depends(require_api_key)])
-async def get_market_portfolio():
+@router.get("/market/portfolio")
+async def get_market_portfolio(user: dict = Depends(require_user)):
     """Returns live exchange balances valued in USD with allocation breakdown."""
-    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
-    connected_exchanges = []
-    if os.path.isdir(conf_dir):
-        for fname in os.listdir(conf_dir):
-            if fname.endswith("_api_keys.yml"):
-                connected_exchanges.append(fname.replace("_api_keys.yml", ""))
+    conf_dir = _user_connector_dir(user["user_id"])
+    connected_exchanges = _list_user_connectors(user["user_id"])
 
     balances = {}
     for exch in connected_exchanges:
@@ -492,7 +545,6 @@ from pydantic import BaseModel
 import os
 import base64
 import yaml
-import stat as stat_mod
 
 from crypto_pulse.byok.vault import BYOKVault
 
@@ -502,7 +554,7 @@ _vault: BYOKVault | None = None
 def _get_vault() -> BYOKVault:
     global _vault
     if _vault is None:
-        _vault = BYOKVault(settings.vault_master_key)
+        _vault = BYOKVault(settings.vault_master_key, store_path=settings.vault_store_path)
     return _vault
 
 
@@ -511,7 +563,6 @@ class ExchangeCredentialsInput(BaseModel):
     api_key: str
     secret_key: str
     passphrase: str | None = None
-    user_id: str = "default"
 
 
 class BotControlInput(BaseModel):
@@ -636,13 +687,19 @@ async def _validate_exchange_keys(exchange: str, api_key: str, secret: str, pass
         raise HTTPException(status_code=400, detail=f"Unsupported exchange: {exchange}")
 
 
-@router.post("/market/arbitrage/connect", dependencies=[Depends(require_api_key)])
-async def connect_exchange_gui(creds: ExchangeCredentialsInput):
-    """GUI endpoint with live key validation before saving."""
+@router.post("/market/arbitrage/connect")
+async def connect_exchange_gui(creds: ExchangeCredentialsInput, user: dict = Depends(require_user)):
+    """GUI endpoint with live key validation before saving.
+
+    Credentials are stored per authenticated user (``connectors/users/<id>/``)
+    and only that user's files are synced into the runtime directory, so one
+    tenant can never trade with another tenant's keys.
+    """
+    user_id = user["user_id"]
     try:
         await _validate_exchange_keys(creds.exchange, creds.api_key, creds.secret_key, creds.passphrase)
 
-        conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
+        conf_dir = _user_connector_dir(user_id)
         os.makedirs(conf_dir, exist_ok=True)
         exch = creds.exchange.lower()
         target_path = os.path.join(conf_dir, f"{exch}_api_keys.yml")
@@ -658,7 +715,7 @@ async def connect_exchange_gui(creds: ExchangeCredentialsInput):
             config_payload[passphrase_field] = encrypt_secret_value(creds.passphrase)
 
         vault = _get_vault()
-        vault.store_user_credentials(creds.user_id, {
+        vault.store_user_credentials(user_id, {
             "exchange": exch,
             f"{exch}_api_key": creds.api_key,
             f"{exch}_secret_key": creds.secret_key,
@@ -666,13 +723,16 @@ async def connect_exchange_gui(creds: ExchangeCredentialsInput):
 
         with open(target_path, "w") as f:
             yaml.dump(config_payload, f, default_flow_style=False)
-        os.chmod(target_path, stat_mod.S_IRUSR | stat_mod.S_IWUSR)
+        os.chmod(target_path, 0o600)
+
+        # Publish exactly this user's connectors to the engine runtime dir.
+        _sync_runtime_connectors(user_id)
 
         logger.warning(
             f"Credentials for {creds.exchange} stored in Hummingbot-encrypted YAML at {target_path}. "
-            f"Encrypted copy held in BYOK vault for user {creds.user_id}."
+            f"Encrypted copy held in BYOK vault for user {user_id}."
         )
-        logger.info(f"Mounted exchange credentials for {creds.exchange} at {target_path}")
+        logger.info(f"Mounted exchange credentials for {creds.exchange} for user {user_id}")
 
         return {"status": "SUCCESS", "message": f"Successfully linked {creds.exchange} API credentials!"}
     except HTTPException:
@@ -683,19 +743,11 @@ async def connect_exchange_gui(creds: ExchangeCredentialsInput):
 
 
 @router.get("/market/arbitrage/connectors")
-async def get_connected_exchanges():
-    """List all currently mounted exchange API key files."""
-    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
-    if not os.path.exists(conf_dir):
-        return {"status": "SUCCESS", "connected_exchanges": [], "count": 0}
-
-    connected = []
+async def get_connected_exchanges(user: dict = Depends(require_user)):
+    """List the authenticated user's mounted exchange API key files."""
     try:
-        for f in os.listdir(conf_dir):
-            if f.endswith("_api_keys.yml"):
-                exch_name = f.replace("_api_keys.yml", "")
-                connected.append(exch_name)
-        return {"status": "SUCCESS", "connected_exchanges": sorted(connected), "count": len(connected)}
+        connected = _list_user_connectors(user["user_id"])
+        return {"status": "SUCCESS", "connected_exchanges": connected, "count": len(connected)}
     except Exception as e:
         logger.error(f"Failed to list connector files: {e}")
         return {"status": "ERROR", "connected_exchanges": [], "count": 0, "error": str(e)}
@@ -805,7 +857,7 @@ async def get_exchange_prices(symbol: str = Query(default="BTCUSDT", description
 
 
 @router.post("/market/arbitrage/control")
-async def control_arbitrage_bot(body: BotControlInput):
+async def control_arbitrage_bot(body: BotControlInput, _user: dict = Depends(require_user)):
     """Start/stop the Hummingbot engine via MQTT."""
     if body.action not in ["start", "stop"]:
         raise HTTPException(status_code=400, detail="Action must be 'start' or 'stop'")
@@ -838,7 +890,7 @@ class StrategySettingsInput(BaseModel):
 
 
 @router.get("/market/arbitrage/settings")
-async def get_strategy_settings(_: dict = Depends(optional_user),
+async def get_strategy_settings(user: dict = Depends(require_user),
                                 strategy_name: str = Query(default="SmallBudgetTriangularArb")):
     """Return the current user's saved strategy settings (merged over defaults)."""
     from crypto_pulse.services.strategy_settings import get_strategy_settings as _get
@@ -851,7 +903,7 @@ async def get_strategy_settings(_: dict = Depends(optional_user),
 
 @router.put("/market/arbitrage/settings")
 async def put_strategy_settings(body: StrategySettingsInput,
-                                _: dict = Depends(optional_user),
+                                user: dict = Depends(require_user),
                                 strategy_name: str = Query(default="SmallBudgetTriangularArb")):
     """Persist the current user's strategy settings (Minimum Target Profit, etc.)."""
     from crypto_pulse.services.strategy_settings import save_strategy_settings as _save
@@ -991,13 +1043,16 @@ SCRIPTS_DIR = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_scripts"
 
 @router.post("/market/arbitrage/strategy")
 async def switch_strategy(body: StrategySwitchInput,
-                          _: dict = Depends(optional_user)):
+                          user: dict = Depends(require_user)):
     """Switch the active Hummingbot V2 strategy and restart via MQTT.
 
     For V1 script strategies (e.g. SmallBudgetTriangularArb) the user's saved
     strategy settings (Minimum Target Profit, order amount, fee) are written
     into the strategy config file so the running bot actually enforces them.
+    Only the authenticated user's connectors are published to the engine before
+    the switch, so a strategy can never trade on another tenant's keys.
     """
+    _sync_runtime_connectors(user["user_id"])
     # Normalize frontend/API names to the canonical script stem (e.g. CandleSignal -> CandleSignalStrategy).
     # NOTE: scripts that are shared by several exchanges (CLOBMarketMakingKucoin/Kraken/...)
     # must KEEP their variant key so their per-exchange config is used, not the base variant's.
@@ -1050,7 +1105,7 @@ async def switch_strategy(body: StrategySwitchInput,
 
     # Report which exchanges the strategy needs vs. which are connected, so a
     # switch to a multi-exchange strategy never silently fails on missing keys.
-    exchange_note = _required_exchange_check(config_key)
+    exchange_note = _required_exchange_check(config_key, user_id=user["user_id"])
 
     # Stop current strategy, then start new one via the MQTT bridge RPC. The
     # engine stop is asynchronous and can out-last the MQTT response, so wait
@@ -1086,7 +1141,7 @@ async def switch_strategy(body: StrategySwitchInput,
     }
 
 
-def _required_exchange_check(strategy_name: str) -> dict:
+def _required_exchange_check(strategy_name: str, user_id: str | None = None) -> dict:
     """Map a strategy to its required exchanges and report connectivity.
 
     V2 strategies declare their ``exchange`` / ``primary_exchange`` /
@@ -1094,12 +1149,15 @@ def _required_exchange_check(strategy_name: str) -> dict:
     The result tells the UI whether the switch will be able to connect before
     the MQTT start round-trip (and which API keys still need linking).
     """
-    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
-    connected = set()
-    if os.path.isdir(conf_dir):
-        for f in os.listdir(conf_dir):
-            if f.endswith("_api_keys.yml"):
-                connected.add(f.replace("_api_keys.yml", ""))
+    if user_id is None:
+        conf_dir = _connector_root()
+        connected = set()
+        if os.path.isdir(conf_dir):
+            for f in os.listdir(conf_dir):
+                if f.endswith("_api_keys.yml"):
+                    connected.add(f.replace("_api_keys.yml", ""))
+    else:
+        connected = set(_list_user_connectors(user_id))
 
     v1_exchanges = {
         "SmallBudgetTriangularArb": ["binance"],
@@ -1314,19 +1372,15 @@ async def _fetch_exchange_balances(conf_dir: str, exchanges: list) -> tuple[dict
 
 
 @router.get("/market/arbitrage/status")
-async def get_arbitrage_status():
-    """Returns exchange connection status, saved keys, and live balances."""
-    conf_dir = os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors")
-    connected_exchanges = []
-    if os.path.isdir(conf_dir):
-        for fname in os.listdir(conf_dir):
-            if fname.endswith("_api_keys.yml"):
-                exch = fname.replace("_api_keys.yml", "")
-                connected_exchanges.append(exch)
+async def get_arbitrage_status(user: dict = Depends(require_user)):
+    """Returns the authenticated user's exchange status, saved keys, and balances."""
+    user_id = user["user_id"]
+    conf_dir = _user_connector_dir(user_id)
+    connected_exchanges = _list_user_connectors(user_id)
 
     vault = _get_vault()
-    vault_has_keys = vault.has_user("default")
-    saved_creds = vault.get_user_credentials("default") if vault_has_keys else None
+    vault_has_keys = vault.has_user(user_id)
+    saved_creds = vault.get_user_credentials(user_id) if vault_has_keys else None
 
     balances, status = await _fetch_exchange_balances(conf_dir, connected_exchanges)
     active_exchange = connected_exchanges[0] if connected_exchanges else None
@@ -1503,14 +1557,14 @@ def _read_profit_ledger(limit: int = 10000) -> list[dict]:
 
 @router.get("/market/arbitrage/history-summary")
 async def get_arbitrage_history_summary(
-    _: dict = Depends(optional_user),
+    user: dict = Depends(require_user),
     starting_capital_usd: float = Query(default=0.0, ge=0.0,
                                         description="Optional baseline capital for PnL reconciliation"),
 ):
     """Returns per-user summary stats of executed trade loops.
 
     Identity is resolved from the signed ``X-User-Token`` (see
-    ``crypto_pulse.api.middleware.rls_auth.optional_user``) so a user's bot PnL
+    ``crypto_pulse.api.middleware.rls_auth.require_user``) so a user's bot PnL
     is always scoped to their own ``trade_logs`` rows. Ledger events are
     ingested from ``profit_ledger.jsonl`` into ``trade_logs`` (idempotent via
     ``dedup_key``) on first access, so realized earnings survive API restarts.
@@ -1520,11 +1574,9 @@ async def get_arbitrage_history_summary(
     and additionally expose ``realized_pnl_usd`` / ``estimated_equity_usd`` so
     the bot's own PnL reconciles against the user's exchange portfolio balance.
     """
-    from crypto_pulse.db.rls import get_current_user, set_current_user
     from crypto_pulse.services.ledger_ingest import ingest_ledger_for_current_user
 
-    user_id = get_current_user() or "1"
-    set_current_user(user_id, "user")
+    user_id = user["user_id"]
     cache_key = f"user:{user_id}"
 
     cached = _HISTORY_SUMMARY_CACHE.get(cache_key)

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bot, Send, Sparkles, User, RefreshCw, Trash2, Globe, Paperclip, Camera, X, ImagePlus } from 'lucide-react';
 import { fileToDataUri, getClipboardImage, captureChart } from '../../lib/chartCapture';
+import { apiFetch } from '../../lib/api';
 
 interface ChatMessage {
   sender: 'user' | 'assistant';
@@ -156,9 +157,9 @@ export function ChatAssistant() {
 
     try {
       if (img) {
-        // Vision path → protected /chat/scan (relative path → nginx injects X-API-Key)
+        // Vision path → protected /chat/scan (sends the signed user token)
         const mime = img.split(';')[0].split(':')[1] || 'image/png';
-        const res = await fetch('/api/v1/chat/scan', {
+        const res = await apiFetch('/api/v1/chat/scan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -190,7 +191,7 @@ export function ChatAssistant() {
         text: m.text,
       }));
 
-      const res = await fetch('/api/v1/chat', {
+      const res = await apiFetch('/api/v1/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -31,7 +31,6 @@ services:
       - ./hummingbot_files/hummingbot_conf/conf_client.yml:/app/hummingbot_files/hummingbot_conf/conf_client.yml
       - ./hummingbot_files/hummingbot_scripts:/app/hummingbot_files/hummingbot_scripts
       - ./hummingbot_files/hummingbot_logs:/app/hummingbot_files/hummingbot_logs
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - frontend-net
       - backend-net
@@ -182,9 +181,20 @@ services:
     image: eclipse-mosquitto:2
     container_name: crypto-pulse-mosquitto
     ports:
-      - "1883:1883"
+      - "127.0.0.1:1883:1883"
+    environment:
+      - MQTT_USERNAME=${MQTT_USERNAME:-hbot}
+      - MQTT_PASSWORD=${MQTT_PASSWORD:?MQTT_PASSWORD must be set (no anonymous broker)}
     volumes:
-      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - ./mosquitto/config:/mosquitto/config
+    # Password file is generated at startup from env; never committed.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >
+        mosquitto_passwd -b -c /mosquitto/config/passwd "$$MQTT_USERNAME" "$$MQTT_PASSWORD" &&
+        chmod 600 /mosquitto/config/passwd &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
     networks:
       - backend-net
     deploy:

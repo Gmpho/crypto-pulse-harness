@@ -71,7 +71,7 @@ def _headers():
 
 def test_scan_requires_api_key_when_set(client):
     resp = client.post("/api/v1/chat/scan", json={"text": "analyze"})
-    assert resp.status_code == 422
+    assert resp.status_code == 401
 
 
 def test_scan_wrong_api_key_rejected(client):

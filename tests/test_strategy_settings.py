@@ -190,8 +190,23 @@ def test_switch_strategy_writes_saved_settings_to_config(monkeypatch, tmp_path):
     assert res.status_code == 200
 
     # Fake the MQTT round-trip so the test never touches a live broker.
+    mqtt_state = {"running": True}
+
     async def _fake_send_command(command, **kwargs):
-        return {"ok": True, "status": "ok", "msg": "ok"}
+        if command == "stop":
+            mqtt_state["running"] = False
+            return {"ok": True, "status": 200, "msg": "stopped"}
+        if command == "start":
+            mqtt_state["running"] = True
+            return {"ok": True, "status": 200, "msg": "started"}
+        if command == "status":
+            if not mqtt_state["running"]:
+                return {"ok": False, "status": 400,
+                        "msg": "No strategy is currently running!"}
+            stem = kwargs.get("strategy_name") or "SmallBudgetTriangularArb"
+            return {"ok": True, "status": 200,
+                    "msg": f"[strategy={stem}] running"}
+        return {"ok": True, "status": 200, "msg": "ok"}
 
     monkeypatch.setattr(
         market_module, "get_mqtt_client",
@@ -211,7 +226,10 @@ def test_switch_strategy_writes_saved_settings_to_config(monkeypatch, tmp_path):
     assert body["status"] == "SUCCESS"
     assert body["applied_settings"]["min_profitability_pct"] == pytest.approx(0.9)
     assert body["applied_settings"]["order_amount_usd"] == pytest.approx(60.0)
-    assert body["exchange_check"]["ok"] is True
+    # Connector checks are per-user now: Alice has not linked Binance keys, so
+    # the switch reports them missing instead of borrowing another user's file.
+    assert body["exchange_check"]["required"] == ["binance"]
+    assert "binance" in body["exchange_check"]["missing_keys"]
 
     with open(cfg_path) as f:
         cfg = yaml.safe_load(f)

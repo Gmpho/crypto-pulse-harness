@@ -3,10 +3,9 @@ import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 import { loadEnv } from 'vite';
 
-// Load root .env (parent dir) so the dev proxy can inject the shared API key,
-// mirroring what nginx does in production.
+// Load root .env (parent dir) so the dev proxy can inject the shared API key
+// on the token-minting endpoint only, mirroring nginx in production.
 const env = loadEnv(process.env.NODE_ENV || 'development', process.cwd() + '/..', '');
-const apiKeyHeader = env.API_SECRET_KEY ? { 'X-API-Key': env.API_SECRET_KEY } : {};
 
 export default defineConfig({
   integrations: [react()],
@@ -29,16 +28,28 @@ export default defineConfig({
     proxy: {
       // Local dev only — mirrors nginx's /api proxy in production so the
       // relative /api/... calls made by the widgets work in `npm run dev`.
-      '/api': { target: 'http://localhost:8000', changeOrigin: true, headers: apiKeyHeader },
-      '/mcp': { target: 'http://localhost:8000', changeOrigin: true, ws: true, headers: apiKeyHeader },
+      // The shared API key is injected for the token-minting endpoint only;
+      // everything else authenticates with the signed X-User-Token.
+      '/api': {
+        target: 'http://localhost:8000',
+        changeOrigin: true,
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq, req) => {
+            if (env.API_SECRET_KEY && req.url?.startsWith('/api/v1/auth/issue-token')) {
+              proxyReq.setHeader('X-API-Key', env.API_SECRET_KEY);
+            }
+          });
+        },
+      },
+      '/mcp': { target: 'http://localhost:8000', changeOrigin: true, ws: true },
       '/ollama': {
         target: 'http://127.0.0.1:11434',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/ollama/, ''),
       },
-      '/docs': { target: 'http://localhost:8000', changeOrigin: true, headers: apiKeyHeader },
-      '/openapi.json': { target: 'http://localhost:8000', changeOrigin: true, headers: apiKeyHeader },
-      '/v1': { target: 'http://localhost:8000', changeOrigin: true, headers: apiKeyHeader },
+      '/docs': { target: 'http://localhost:8000', changeOrigin: true },
+      '/openapi.json': { target: 'http://localhost:8000', changeOrigin: true },
+      '/v1': { target: 'http://localhost:8000', changeOrigin: true },
       '/health': { target: 'http://localhost:8000', changeOrigin: true },
     },
   },

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiFetch } from '../../lib/api';
 
 export const ExchangeConnector: React.FC = () => {
   const [exchange, setExchange] = useState('binance');
@@ -15,7 +16,7 @@ export const ExchangeConnector: React.FC = () => {
 
   const fetchConnectedExchanges = async () => {
     try {
-      const res = await fetch('/api/v1/market/arbitrage/connectors');
+      const res = await apiFetch('/api/v1/market/arbitrage/connectors');
       if (res.ok) {
         const data = await res.json();
         setConnectedExchanges(data.connected_exchanges || []);
@@ -27,7 +28,7 @@ export const ExchangeConnector: React.FC = () => {
 
   const fetchBalances = async () => {
     try {
-      const res = await fetch('/api/v1/market/arbitrage/status');
+      const res = await apiFetch('/api/v1/market/arbitrage/status');
       if (res.ok) {
         const data = await res.json();
         setBalances(data.balances || {});
@@ -48,7 +49,7 @@ export const ExchangeConnector: React.FC = () => {
     setMsg({ type: '', text: '' });
 
     try {
-      const res = await fetch('/api/v1/market/arbitrage/connect', {
+      const res = await apiFetch('/api/v1/market/arbitrage/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ exchange, api_key: apiKey, secret_key: secretKey, passphrase }),
