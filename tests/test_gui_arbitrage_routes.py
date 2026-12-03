@@ -19,7 +19,17 @@ def _user_connector_dir() -> str:
     )
 
 
-def test_gui_arbitrage_connect():
+def test_gui_arbitrage_connect(tmp_path, monkeypatch):
+    from crypto_pulse.api.routes import market as market_module
+
+    # Isolate connector writes from host-mounted /app/hummingbot_files in Docker.
+    monkeypatch.setattr(market_module, "_connector_root", lambda: str(tmp_path / "connectors"))
+    monkeypatch.setattr(
+        market_module, "_user_connector_dir",
+        lambda user_id: str(tmp_path / "connectors" / "users" / str(user_id)),
+    )
+    monkeypatch.setattr(market_module, "_sync_runtime_connectors", lambda user_id: None)
+
     payload = {
         "exchange": "hyperliquid",
         "api_key": "test_public_key_123",
@@ -30,15 +40,6 @@ def test_gui_arbitrage_connect():
     data = response.json()
     assert data["status"] == "SUCCESS"
     assert "hyperliquid" in data["message"].lower()
-
-    # Clean up test file from the per-user store and the runtime sync copy.
-    for directory in (
-        _user_connector_dir(),
-        os.path.join(os.getcwd(), "hummingbot_files", "hummingbot_conf", "connectors"),
-    ):
-        test_file = os.path.join(directory, "hyperliquid_api_keys.yml")
-        if os.path.exists(test_file):
-            os.remove(test_file)
 
 
 def test_gui_arbitrage_control_start():

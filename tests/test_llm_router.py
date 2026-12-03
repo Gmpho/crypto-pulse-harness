@@ -12,8 +12,18 @@ def test_llm_router_init():
     assert router.max_retries == 2
 
 
-def test_llm_router_no_keys_returns_unavailable():
-    router = LLMRouter()
+def test_llm_router_no_keys_returns_unavailable(monkeypatch):
+    # Ensure no provider is accidentally enabled by environment variables
+    # (Docker/CI may inject real keys via env_file).
+    for key in ("GROQ_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    router = LLMRouter(
+        groq_api_key="",
+        ollama_base_url="http://127.0.0.1:1",
+        openrouter_api_key="",
+        openai_api_key="",
+        anthropic_api_key="",
+    )
     resp = router.generate("system", "user")
     assert isinstance(resp, LLMResponse)
     assert "UNAVAILABLE" in resp.content

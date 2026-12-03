@@ -188,13 +188,16 @@ services:
     volumes:
       - ./mosquitto/config:/mosquitto/config
     # Password file is generated at startup from env; never committed.
+    user: "0:0"
     entrypoint:
       - /bin/sh
       - -c
       - >
+        rm -f /mosquitto/config/passwd &&
         mosquitto_passwd -b -c /mosquitto/config/passwd "$$MQTT_USERNAME" "$$MQTT_PASSWORD" &&
-        chmod 600 /mosquitto/config/passwd &&
-        exec mosquitto -c /mosquitto/config/mosquitto.conf
+        chown 1883:1883 /mosquitto/config/passwd &&
+        chmod 0600 /mosquitto/config/passwd &&
+        exec su-exec mosquitto mosquitto -c /mosquitto/config/mosquitto.conf
     networks:
       - backend-net
     deploy:
